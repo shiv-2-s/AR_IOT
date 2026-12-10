@@ -64,10 +64,10 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
     setLessonTitle(HARDWARE_BOARDS[teacherBoard].defaultLessonTitle);
   }, [teacherBoard]);
 
-  // Live session lookup when 6-character code is entered
+  // Live session lookup when 6-character code is entered (only when Socket.IO REST API is online)
   useEffect(() => {
     const clean = joinCode.trim().toUpperCase();
-    if (clean.length !== 6) {
+    if (!serverConnected || clean.length !== 6) {
       setSessionPreview(null);
       setPreviewError(null);
       return;
@@ -95,7 +95,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [joinCode]);
+  }, [joinCode, serverConnected]);
 
   const handleTeacherSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -146,11 +146,11 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
               className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 ${
                 serverConnected
                   ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
-                  : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+                  : 'border-cyan-500/40 bg-cyan-950/30 text-cyan-200'
               }`}
             >
-              <Radio className={`h-3.5 w-3.5 ${serverConnected ? 'text-emerald-400' : 'text-amber-400'}`} />
-              {serverConnected ? 'Classroom Server Online' : 'Server Offline (Self-Learn Ready)'}
+              <Radio className={`h-3.5 w-3.5 ${serverConnected ? 'text-emerald-400' : 'text-cyan-400'}`} />
+              {serverConnected ? 'Classroom Server Online' : 'WebRTC P2P Live Sync Ready'}
             </span>
             <span className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-1.5">
               <Camera className="h-3.5 w-3.5 text-cyan-400" />
@@ -162,12 +162,6 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
         {errorMsg && (
           <div className="mb-6 rounded-2xl border border-rose-500/50 bg-rose-950/50 px-4 py-3 text-sm text-rose-200">
             {errorMsg}
-          </div>
-        )}
-
-        {!serverConnected && !errorMsg && (
-          <div className="mb-6 rounded-2xl border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-xs leading-relaxed text-amber-200">
-            <strong>Live Session Server Unavailable:</strong> Hosting only the static Vite frontend (e.g. on Vercel without a backend URL) cannot run the stateful Socket.IO classroom server (`server/index.ts`). Deploy the backend on Render or Railway (configs included in repo) and set <code className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-amber-100">VITE_SOCKET_URL</code>, or deploy the full stack directly to Render/Railway. <strong>Self-Learning Lab</strong> works right now without a server!
           </div>
         )}
 

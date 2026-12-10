@@ -32,11 +32,10 @@ npm run build
 npm start
 ```
 
-## Cloud Hosting (Important for Live Sessions)
-Live Teacher ↔ Student classrooms use a stateful **Node.js + Socket.IO** server (`server/index.ts`).
+## Cloud Hosting (Vercel, Hugging Face Spaces, Railway, Render)
+Live Teacher ↔ Student classrooms support two automatic modes:
 
-- **Option 1 — Full-Stack Deploy (Recommended):** Deploy directly to **Render** (uses `render.yaml`) or **Railway** (uses `railway.toml`), which serves both the built frontend and the WebSocket server from one URL.
-- **Option 2 — Vercel Frontend + Render/Railway Backend:** Vercel only hosts static frontends/serverless functions and cannot run persistent Socket.IO rooms. If you host the frontend on Vercel (`vercel.json` included), deploy `server/index.ts` on Render/Railway and add an environment variable in Vercel:
-  - `VITE_SOCKET_URL=https://your-backend-url.onrender.com`
-  - Then redeploy Vercel so Teacher/Student sessions connect to your backend.
+1. **Vercel (Zero Backend / No Credit Card):** Deploy directly to Vercel (`vercel.json` included). When no Socket.IO backend is attached, the app automatically switches to **WebRTC P2P Live Sync** (`src/lib/p2pClassroom.ts` via PeerJS), letting Teachers host sessions directly from their browser and Students join using the 6-character code or QR code!
+2. **Full-Stack Node.js + Socket.IO Server:** Deploy with Docker (`Dockerfile`, ideal for free **Hugging Face Spaces** with no credit card), **Railway** (`railway.toml`), or **Render** (`render.yaml`). Or attach a backend URL to Vercel via `VITE_SOCKET_URL`.
+
 
