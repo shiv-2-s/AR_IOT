@@ -45,7 +45,8 @@ export const App: React.FC = () => {
   );
   const [connectionStatus, setConnectionStatus] = useState<
     'connected' | 'reconnecting' | 'disconnected' | 'standalone'
-  >('connected');
+  >(() => (socket.connected ? 'connected' : 'reconnecting'));
+  const [serverConnected, setServerConnected] = useState<boolean>(socket.connected);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -114,7 +115,9 @@ export const App: React.FC = () => {
 
   // Socket event listeners
   useEffect(() => {
+    setServerConnected(socket.connected);
     const onConnect = () => {
+      setServerConnected(true);
       setConnectionStatus('connected');
       // Re-attach room membership if socket reconnected after brief drop
       const code = sessionCodeRef.current;
@@ -139,7 +142,12 @@ export const App: React.FC = () => {
     };
 
     const onDisconnect = () => {
+      setServerConnected(false);
       setConnectionStatus('reconnecting');
+    };
+
+    const onConnectError = () => {
+      setServerConnected(false);
     };
 
     const onDemoUpdated = (nextDemo: DemoState) => {
@@ -171,6 +179,7 @@ export const App: React.FC = () => {
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
+    socket.on('connect_error', onConnectError);
     socket.on('demo:state-updated', onDemoUpdated);
     socket.on('students:updated', onStudentsUpdated);
     socket.on('announcement:new', onAnnouncementNew);
@@ -180,6 +189,7 @@ export const App: React.FC = () => {
     return () => {
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
+      socket.off('connect_error', onConnectError);
       socket.off('demo:state-updated', onDemoUpdated);
       socket.off('students:updated', onStudentsUpdated);
       socket.off('announcement:new', onAnnouncementNew);
@@ -190,12 +200,30 @@ export const App: React.FC = () => {
 
   const handleCreateSession = useCallback(
     (teacherName: string, boardId: BoardId, lessonTitle: string) => {
+      if (!socket.connected) {
+        setErrorMsg(
+          'Cannot reach the classroom WebSocket server. If you deployed on Vercel (static frontend), deploy the backend on Render or Railway and set VITE_SOCKET_URL, or deploy the full app on Render/Railway.',
+        );
+        return;
+      }
       setBusyAction('create');
       setErrorMsg(null);
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          setBusyAction(null);
+          setErrorMsg('Session creation timed out — check that the backend Socket.IO server is running.');
+        }
+      }, 4500);
+
       socket.emit(
         'session:create',
         { teacherName, boardId, lessonTitle },
         (res: { ok: boolean; sessionCode: string; teacherToken: string; state: ClassroomSessionState }) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
           setBusyAction(null);
           if (!res?.ok) {
             setErrorMsg('Failed to create classroom session.');
@@ -222,8 +250,23 @@ export const App: React.FC = () => {
 
   const handleJoinSession = useCallback(
     (name: string, sessionCode: string) => {
+      if (!socket.connected) {
+        setErrorMsg(
+          'Cannot reach the classroom WebSocket server. If you deployed on Vercel (static frontend), ensure VITE_SOCKET_URL points to your Render/Railway backend.',
+        );
+        return;
+      }
       setBusyAction('join');
       setErrorMsg(null);
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          setBusyAction(null);
+          setErrorMsg('Joining session timed out — check that the backend Socket.IO server is running.');
+        }
+      }, 4500);
+
       socket.emit(
         'session:join',
         { sessionCode, studentId, name },
@@ -233,6 +276,9 @@ export const App: React.FC = () => {
           state?: ClassroomSessionState;
           student?: StudentParticipant;
         }) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
           setBusyAction(null);
           if (!res?.ok || !res.state) {
             setErrorMsg(res?.error || 'Could not join session.');
@@ -449,6 +495,7 @@ export const App: React.FC = () => {
     return (
       <LandingPortal
         initialJoinCode={initialJoinCode}
+        serverConnected={serverConnected}
         onCreateSession={handleCreateSession}
         onJoinSession={handleJoinSession}
         onStartSelfLearn={handleStartSelfLearn}

@@ -14,10 +14,12 @@ import {
 } from 'lucide-react';
 import { BoardId } from '@shared/types';
 import { BOARD_LIST, HARDWARE_BOARDS } from '../data/boards';
+import { SOCKET_SERVER_URL } from '../lib/socket';
 import { QrScannerModal } from './QrScannerModal';
 
 interface LandingPortalProps {
   initialJoinCode?: string;
+  serverConnected: boolean;
   onCreateSession: (teacherName: string, boardId: BoardId, lessonTitle: string) => void;
   onJoinSession: (studentName: string, sessionCode: string) => void;
   onStartSelfLearn: (boardId: BoardId) => void;
@@ -36,6 +38,7 @@ interface SessionPreview {
 
 export const LandingPortal: React.FC<LandingPortalProps> = ({
   initialJoinCode = '',
+  serverConnected,
   onCreateSession,
   onJoinSession,
   onStartSelfLearn,
@@ -71,7 +74,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
     }
 
     let cancelled = false;
-    fetch(`/api/sessions/${encodeURIComponent(clean)}`)
+    fetch(`${SOCKET_SERVER_URL}/api/sessions/${encodeURIComponent(clean)}`)
       .then(async (res) => {
         if (!res.ok) throw new Error('Session not found');
         return (await res.json()) as SessionPreview;
@@ -139,17 +142,19 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
-            <span className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-1.5">
-              <Radio className="h-3.5 w-3.5 text-emerald-400" />
-              Real-Time Sync
+            <span
+              className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 ${
+                serverConnected
+                  ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
+                  : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+              }`}
+            >
+              <Radio className={`h-3.5 w-3.5 ${serverConnected ? 'text-emerald-400' : 'text-amber-400'}`} />
+              {serverConnected ? 'Classroom Server Online' : 'Server Offline (Self-Learn Ready)'}
             </span>
             <span className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-1.5">
               <Camera className="h-3.5 w-3.5 text-cyan-400" />
               AR & 3D Modes
-            </span>
-            <span className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-1.5">
-              <Layers className="h-3.5 w-3.5 text-amber-400" />
-              Guided + Exploration
             </span>
           </div>
         </header>
@@ -157,6 +162,12 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
         {errorMsg && (
           <div className="mb-6 rounded-2xl border border-rose-500/50 bg-rose-950/50 px-4 py-3 text-sm text-rose-200">
             {errorMsg}
+          </div>
+        )}
+
+        {!serverConnected && !errorMsg && (
+          <div className="mb-6 rounded-2xl border border-amber-500/40 bg-amber-950/30 px-4 py-3 text-xs leading-relaxed text-amber-200">
+            <strong>Live Session Server Unavailable:</strong> Hosting only the static Vite frontend (e.g. on Vercel without a backend URL) cannot run the stateful Socket.IO classroom server (`server/index.ts`). Deploy the backend on Render or Railway (configs included in repo) and set <code className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-amber-100">VITE_SOCKET_URL</code>, or deploy the full stack directly to Render/Railway. <strong>Self-Learning Lab</strong> works right now without a server!
           </div>
         )}
 

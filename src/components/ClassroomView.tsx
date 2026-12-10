@@ -5,6 +5,7 @@ import {
   Bell,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   Compass,
   Copy,
   Cpu,
@@ -13,6 +14,7 @@ import {
   Lock,
   LogOut,
   Megaphone,
+  Minimize2,
   PanelRightClose,
   PanelRightOpen,
   Play,
@@ -98,7 +100,9 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
   onLeave,
 }) => {
   const [sideTab, setSideTab] = useState<SideTab>('inspector');
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
   const [showShareModal, setShowShareModal] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [announceDraft, setAnnounceDraft] = useState('');
@@ -214,9 +218,9 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
   const sessionEnded = sessionState?.status === 'ended';
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#070b14] text-slate-100">
+    <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#070b14] text-slate-100">
       {/* Top Classroom Header */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-950/90 px-3 py-2.5 sm:px-5">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-950/90 px-2.5 py-2 sm:px-5 sm:py-2.5">
         {/* Left: Identity & Active Lesson */}
         <div className="flex min-w-0 items-center gap-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-500 text-slate-950">
@@ -372,10 +376,11 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
           <button
             type="button"
             onClick={() => setPanelOpen((v) => !v)}
-            title="Toggle side panel"
-            className="rounded-xl border border-slate-700 bg-slate-900 p-2 text-slate-300 hover:text-white"
+            title={panelOpen ? 'Minimize side panel' : 'Open side panel'}
+            className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white"
           >
             {panelOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+            <span className="hidden md:inline">{panelOpen ? 'Minimize' : 'Panel'}</span>
           </button>
 
           {role !== 'teacher' && (
@@ -409,9 +414,9 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
       )}
 
       {/* Main Content Grid */}
-      <div className="relative flex min-h-0 flex-1 gap-3 p-3">
+      <div className="relative flex min-h-0 flex-1 flex-col gap-2 p-2 md:flex-row md:gap-3 md:p-3">
         {/* Center 3D / AR Hardware Stage */}
-        <div className="relative min-w-0 flex-1">
+        <div className="relative min-h-0 min-w-0 flex-1">
           <HardwareViewport
             demoState={activeDemoState}
             viewerMode={viewerMode}
@@ -466,11 +471,30 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
           )}
         </div>
 
-        {/* Right Side Panel (Inspector + Classroom/Lab Controls) */}
+        {/* Minimized Floating Pill (especially handy on mobile!) */}
+        {!panelOpen && (
+          <div className="pointer-events-auto flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900/95 px-3 py-2 shadow-xl backdrop-blur-md md:hidden">
+            <div className="min-w-0 truncate text-xs text-slate-300">
+              {activeDemoState.selectedComponentId
+                ? activeBoardSpec.components.find((c) => c.id === activeDemoState.selectedComponentId)
+                    ?.shortLabel || 'Component Selected'
+                : 'Tap any pin or open Inspector & Class'}
+            </div>
+            <button
+              type="button"
+              onClick={() => setPanelOpen(true)}
+              className="shrink-0 rounded-xl bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-cyan-400"
+            >
+              Open Panel
+            </button>
+          </div>
+        )}
+
+        {/* Right Side Panel (Desktop) / Compact Bottom Drawer (Mobile) */}
         {panelOpen && (
-          <aside className="flex w-full max-w-[370px] shrink-0 flex-col gap-3 overflow-hidden sm:w-[360px] max-md:fixed max-md:inset-y-14 max-md:right-0 max-md:z-40 max-md:bg-slate-950/95 max-md:p-3 max-md:backdrop-blur-md">
-            {/* Panel Tab Switcher */}
-            <div className="flex shrink-0 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">
+          <aside className="flex h-[46dvh] w-full shrink-0 flex-col gap-2.5 overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/95 p-2.5 shadow-2xl backdrop-blur-md md:h-auto md:w-[360px] md:max-w-[370px] md:border-0 md:bg-transparent md:p-0 md:shadow-none">
+            {/* Panel Tab Switcher + Explicit Minimize Button */}
+            <div className="flex shrink-0 items-center gap-1.5 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">
               <button
                 type="button"
                 onClick={() => setSideTab('inspector')}
@@ -511,6 +535,15 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                     Lab & Practice
                   </>
                 )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPanelOpen(false)}
+                title="Minimize panel"
+                className="flex items-center justify-center rounded-xl bg-slate-800/90 p-2 text-slate-300 hover:bg-slate-700 hover:text-white"
+              >
+                <ChevronDown className="h-4 w-4 md:hidden" />
+                <Minimize2 className="hidden h-4 w-4 md:block" />
               </button>
             </div>
 

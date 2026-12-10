@@ -20,7 +20,6 @@ import {
 import {
   BoardId,
   DEFAULT_VIEW_ROTATIONS,
-  DemoAnimation,
   DemoState,
   HardwareComponentSpec,
   ViewerMode,
@@ -65,7 +64,7 @@ interface LocalArPlacement {
 
 const DEFAULT_AR_PLACEMENT: LocalArPlacement = {
   x: 0,
-  y: -0.25,
+  y: -0.2,
   z: 0,
   roll: 0,
   tiltX: 0,
@@ -87,6 +86,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const workCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const floatingLabelRef = useRef<HTMLDivElement>(null);
 
   // Refs synced to animation loop to avoid tearing down Three.js on state updates
   const demoStateRef = useRef<DemoState>(demoState);
@@ -95,6 +95,10 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
   viewerModeRef.current = viewerMode;
   const interactiveRef = useRef<boolean>(interactive);
   interactiveRef.current = interactive;
+  const onDemoStateChangeRef = useRef(onDemoStateChange);
+  onDemoStateChangeRef.current = onDemoStateChange;
+  const onSelectComponentRef = useRef(onSelectComponent);
+  onSelectComponentRef.current = onSelectComponent;
 
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const hoveredIdRef = useRef<string | null>(null);
@@ -109,11 +113,6 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
 
   const [showCardModal, setShowCardModal] = useState(false);
   const [cardDetectCorners, setCardDetectCorners] = useState<CardDetectionResult['corners']>();
-  const [floatingLabelPos, setFloatingLabelPos] = useState<{ x: number; y: number; visible: boolean }>({
-    x: 0,
-    y: 0,
-    visible: false,
-  });
 
   // Independent local AR placement (never overwritten by teacher sync or Guided/Explore toggle!)
   const localArRef = useRef<LocalArPlacement>({ ...DEFAULT_AR_PLACEMENT });
@@ -153,7 +152,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         setArStatus('error');
         setArErrorMessage(
-          'Browser camera API is unavailable in this context (requires HTTPS or localhost). Switch to Digital 3D Viewer.',
+          'Browser camera API is unavailable in this context (requires HTTPS or localhost). Switch to 3D Viewer.',
         );
         return;
       }
@@ -187,7 +186,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         const msg = err instanceof Error ? err.message : 'Camera permission denied or no camera found.';
         setArStatus('error');
         setArErrorMessage(
-          `Camera unavailable (${msg}). You can grant camera permission or switch to Digital 3D Viewer Mode.`,
+          `Camera unavailable (${msg}). Grant camera permission or switch to Digital 3D Viewer Mode.`,
         );
       }
     }
@@ -221,7 +220,6 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
           lostFrames = 0;
           setArStatus('card-locked');
           setCardDetectCorners(res.corners);
-          // Map normalized frame center & card size to local AR anchor coordinates
           targetArRef.current = {
             x: res.normX * 3.8,
             y: res.normY * 2.4,
@@ -266,22 +264,25 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     if (!container) return;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(
-      42,
-      Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
-      0.1,
-      100,
-    );
-    camera.position.set(0, 0, 10.5);
+    const initialW = Math.max(1, container.clientWidth);
+    const initialH = Math.max(1, container.clientHeight);
+    const camera = new THREE.PerspectiveCamera(42, initialW / initialH, 0.1, 100);
+    // Adjust camera distance slightly further back on narrow portrait mobile screens so the full board fits!
+    camera.position.set(0, 0, initialW < 640 ? 13.0 : 10.5);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.setSize(initialW, initialH);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     // Lighting rig
@@ -308,9 +309,10 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     scene.add(arAnchorGroup);
 
     const boardPivot = new THREE.Group();
+    // YXZ order makes horizontal yaw + vertical pitch feel natural without gimbal roll
+    boardPivot.rotation.order = 'YXZ';
     arAnchorGroup.add(boardPivot);
 
-    // Selection highlight ring
     const ringGeo = new THREE.RingGeometry(0.18, 0.25, 28);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0x22d3ee,
@@ -335,19 +337,29 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       selectionRing,
     };
 
-    // Pointer interaction state
+    // Smooth interactive physics state
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
+    const activePointers = new Map<number, { x: number; y: number }>();
+
     let isDragging = false;
     let isMovingAr = false;
     let dragDistance = 0;
     let lastX = 0;
     let lastY = 0;
+    let lastPinchDist = 0;
+    let lastPinchCenter = { x: 0, y: 0 };
     let lastSyncEmit = 0;
+    let lastLocalControlAt = 0;
+    let lastPropUpdatedAt = demoStateRef.current.updatedAt;
 
-    // Smooth logical visual state (interpolates cleanly when following Teacher!)
-    const currentRot = { ...demoStateRef.current.rotation };
-    let currentZoom = demoStateRef.current.zoom;
+    // Smooth target & visual rotation + inertial velocities
+    const visualRot = { ...demoStateRef.current.rotation };
+    const targetRot = { ...demoStateRef.current.rotation };
+    let velX = 0;
+    let velY = 0;
+    let visualZoom = demoStateRef.current.zoom;
+    let targetZoom = demoStateRef.current.zoom;
 
     const getPointerCoords = (clientX: number, clientY: number) => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -372,25 +384,88 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       window.setTimeout(() => setLockedNotice(false), 2000);
     };
 
+    const getTwoPointers = () => {
+      const vals = Array.from(activePointers.values());
+      if (vals.length < 2) return null;
+      const [p1, p2] = vals;
+      return {
+        dist: Math.hypot(p2.x - p1.x, p2.y - p1.y),
+        cx: (p1.x + p2.x) / 2,
+        cy: (p1.y + p2.y) / 2,
+      };
+    };
+
     const onPointerDown = (e: PointerEvent) => {
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try {
+        renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {}
+
+      if (activePointers.size === 2) {
+        // Transition cleanly into 2-finger pinch-to-zoom (or AR reposition)
+        isDragging = false;
+        const pinch = getTwoPointers();
+        if (pinch) {
+          lastPinchDist = pinch.dist;
+          lastPinchCenter = { x: pinch.cx, y: pinch.cy };
+        }
+        return;
+      }
+
       lastX = e.clientX;
       lastY = e.clientY;
       dragDistance = 0;
+      velX = 0;
+      velY = 0;
 
-      // Shift+Drag or right-click drag in AR mode moves local AR placement even in Guided Mode!
       if (viewerModeRef.current === 'ar' && (e.shiftKey || e.button === 2)) {
         isMovingAr = true;
         setArManualLock(true);
         setArStatus('manual-placed');
-        renderer.domElement.setPointerCapture(e.pointerId);
         return;
       }
 
       isDragging = true;
-      renderer.domElement.setPointerCapture(e.pointerId);
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      // 2-finger pinch zoom (and 2-finger pan in AR mode)
+      if (activePointers.size === 2) {
+        const pinch = getTwoPointers();
+        if (pinch && lastPinchDist > 0) {
+          const distDelta = pinch.dist - lastPinchDist;
+          if (interactiveRef.current) {
+            targetZoom = Math.max(0.45, Math.min(2.4, targetZoom + distDelta * 0.0045));
+            lastLocalControlAt = performance.now();
+            if (lastLocalControlAt - lastSyncEmit > 55) {
+              lastSyncEmit = lastLocalControlAt;
+              onDemoStateChangeRef.current({ zoom: Number(targetZoom.toFixed(3)) });
+            }
+          } else if (Math.abs(distDelta) > 6) {
+            showLockedFeedback();
+          }
+
+          if (viewerModeRef.current === 'ar') {
+            const cdx = pinch.cx - lastPinchCenter.x;
+            const cdy = pinch.cy - lastPinchCenter.y;
+            if (Math.hypot(cdx, cdy) > 1.5) {
+              setArManualLock(true);
+              setArStatus('manual-placed');
+              targetArRef.current.x = Math.max(-4, Math.min(4, targetArRef.current.x + cdx * 0.01));
+              targetArRef.current.y = Math.max(-2.8, Math.min(2.8, targetArRef.current.y - cdy * 0.01));
+            }
+          }
+
+          lastPinchDist = pinch.dist;
+          lastPinchCenter = { x: pinch.cx, y: pinch.cy };
+        }
+        return;
+      }
+
       const dx = e.clientX - lastX;
       const dy = e.clientY - lastY;
       lastX = e.clientX;
@@ -409,50 +484,63 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
           if (dragDistance > 12) showLockedFeedback();
           return;
         }
-        currentRot.y += dx * 0.0085;
-        currentRot.x = Math.max(-Math.PI, Math.min(Math.PI, currentRot.x + dy * 0.0085));
+
+        const stepY = dx * 0.0075;
+        const stepX = dy * 0.0075;
+        targetRot.y += stepY;
+        targetRot.x = Math.max(-Math.PI, Math.min(Math.PI, targetRot.x + stepX));
+        // Blend velocity for silky momentum release
+        velY = velY * 0.45 + stepY * 0.55;
+        velX = velX * 0.45 + stepX * 0.55;
 
         const now = performance.now();
-        if (now - lastSyncEmit > 32) {
+        lastLocalControlAt = now;
+        if (now - lastSyncEmit > 55) {
           lastSyncEmit = now;
-          onDemoStateChange({
-            rotation: { ...currentRot },
+          onDemoStateChangeRef.current({
+            rotation: { ...targetRot },
             viewPreset: 'perspective',
           });
         }
         return;
       }
 
-      // Hover raycast
-      const hitId = pickComponentAt(e.clientX, e.clientY);
-      if (hitId !== hoveredIdRef.current) {
-        setHoveredId(hitId);
+      // Hover raycast (mouse only)
+      if (e.pointerType === 'mouse') {
+        const hitId = pickComponentAt(e.clientX, e.clientY);
+        if (hitId !== hoveredIdRef.current) {
+          setHoveredId(hitId);
+        }
+        renderer.domElement.style.cursor = hitId ? 'pointer' : interactiveRef.current ? 'grab' : 'default';
       }
-      renderer.domElement.style.cursor = hitId ? 'pointer' : interactiveRef.current ? 'grab' : 'default';
     };
 
     const onPointerUp = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      try {
+        renderer.domElement.releasePointerCapture(e.pointerId);
+      } catch {}
+
       if (isMovingAr) {
         isMovingAr = false;
-        try { renderer.domElement.releasePointerCapture(e.pointerId); } catch {}
         return;
       }
 
       if (isDragging) {
         isDragging = false;
-        try { renderer.domElement.releasePointerCapture(e.pointerId); } catch {}
-
-        if (dragDistance < 6) {
-          // Click/tap selection
+        if (dragDistance < 7) {
+          velX = 0;
+          velY = 0;
           if (!interactiveRef.current) {
             showLockedFeedback();
             return;
           }
           const hitId = pickComponentAt(e.clientX, e.clientY);
-          onSelectComponent(hitId);
+          onSelectComponentRef.current(hitId);
         } else if (interactiveRef.current) {
-          onDemoStateChange({
-            rotation: { ...currentRot },
+          lastLocalControlAt = performance.now();
+          onDemoStateChangeRef.current({
+            rotation: { ...targetRot },
           });
         }
       }
@@ -464,9 +552,9 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         showLockedFeedback();
         return;
       }
-      const nextZoom = Math.max(0.45, Math.min(2.4, currentZoom - e.deltaY * 0.001));
-      currentZoom = nextZoom;
-      onDemoStateChange({ zoom: Number(nextZoom.toFixed(3)) });
+      targetZoom = Math.max(0.45, Math.min(2.4, targetZoom - e.deltaY * 0.001));
+      lastLocalControlAt = performance.now();
+      onDemoStateChangeRef.current({ zoom: Number(targetZoom.toFixed(3)) });
     };
 
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
@@ -474,6 +562,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', onPointerUp);
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
     renderer.domElement.addEventListener('contextmenu', onContextMenu);
 
@@ -482,16 +571,21 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       camera.aspect = w / h;
+      camera.position.z = w < 520 ? 13.0 : w < 768 ? 11.6 : 10.5;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     });
     resizeObserver.observe(container);
 
     let rafId = 0;
+    let prevMs = performance.now();
     const tempVec = new THREE.Vector3();
+    const zeroVec = new THREE.Vector3(0, 0, 0);
 
     const animate = (nowMs: number) => {
       rafId = requestAnimationFrame(animate);
+      const dt = Math.min(0.05, Math.max(0.001, (nowMs - prevMs) / 1000));
+      prevMs = nowMs;
       const timeSec = nowMs * 0.001;
       const state = demoStateRef.current;
       const obj = sceneObjectsRef.current;
@@ -509,43 +603,83 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         obj.currentBoardId = state.boardId;
       }
 
-      // Toggle studio grid visibility (hidden in AR Camera Mode so real room shows through!)
+      // Apply external state updates (Teacher sync, view presets, reset button) when not actively dragging/coasting
+      const hasExternalUpdate = state.updatedAt !== lastPropUpdatedAt;
+      if (hasExternalUpdate) {
+        lastPropUpdatedAt = state.updatedAt;
+        if (!isDragging && nowMs - lastLocalControlAt > 180) {
+          targetRot.x = state.rotation.x;
+          targetRot.y = state.rotation.y;
+          targetRot.z = state.rotation.z;
+          targetZoom = state.zoom;
+          velX = 0;
+          velY = 0;
+        }
+      }
+
+      // Guided mode always smoothly follows authoritative Teacher state
+      if (!interactiveRef.current) {
+        targetRot.x = state.rotation.x;
+        targetRot.y = state.rotation.y;
+        targetRot.z = state.rotation.z;
+        targetZoom = state.zoom;
+        velX = 0;
+        velY = 0;
+      } else if (!isDragging && (Math.abs(velX) > 0.0002 || Math.abs(velY) > 0.0002)) {
+        // Apply silky inertial glide on release
+        const frameScale = dt * 60;
+        targetRot.y += velY * frameScale;
+        targetRot.x = Math.max(-Math.PI, Math.min(Math.PI, targetRot.x + velX * frameScale));
+        const damping = Math.pow(0.89, frameScale);
+        velX *= damping;
+        velY *= damping;
+        lastLocalControlAt = nowMs;
+
+        if (Math.abs(velX) <= 0.0002 && Math.abs(velY) <= 0.0002) {
+          velX = 0;
+          velY = 0;
+          onDemoStateChangeRef.current({ rotation: { ...targetRot } });
+        } else if (nowMs - lastSyncEmit > 75) {
+          lastSyncEmit = nowMs;
+          onDemoStateChangeRef.current({ rotation: { ...targetRot } });
+        }
+      }
+
+      // Frame-rate-independent exponential smoothing
+      const rotAlpha = isDragging ? 1 - Math.exp(-38 * dt) : 1 - Math.exp(-15 * dt);
+      visualRot.x += (targetRot.x - visualRot.x) * rotAlpha;
+      visualRot.y += (targetRot.y - visualRot.y) * rotAlpha;
+      visualRot.z += (targetRot.z - visualRot.z) * rotAlpha;
+      visualZoom += (targetZoom - visualZoom) * (1 - Math.exp(-16 * dt));
+
+      obj.boardPivot.rotation.set(visualRot.x, visualRot.y, visualRot.z, 'YXZ');
+      obj.boardPivot.scale.setScalar(visualZoom);
+
+      // Toggle studio grid visibility
       const isAr = viewerModeRef.current === 'ar';
       obj.studioGrid.visible = !isAr;
 
-      // Smoothly interpolate AR local anchor vs centered 3D studio anchor
       if (isAr) {
+        const arAlpha = 1 - Math.exp(-12 * dt);
         const l = localArRef.current;
         const t = targetArRef.current;
-        l.x += (t.x - l.x) * 0.16;
-        l.y += (t.y - l.y) * 0.16;
-        l.z += (t.z - l.z) * 0.16;
-        l.roll += (t.roll - l.roll) * 0.16;
-        l.tiltX += (t.tiltX - l.tiltX) * 0.16;
-        l.tiltY += (t.tiltY - l.tiltY) * 0.16;
-        l.scaleMult += (t.scaleMult - l.scaleMult) * 0.16;
+        l.x += (t.x - l.x) * arAlpha;
+        l.y += (t.y - l.y) * arAlpha;
+        l.z += (t.z - l.z) * arAlpha;
+        l.roll += (t.roll - l.roll) * arAlpha;
+        l.tiltX += (t.tiltX - l.tiltX) * arAlpha;
+        l.tiltY += (t.tiltY - l.tiltY) * arAlpha;
+        l.scaleMult += (t.scaleMult - l.scaleMult) * arAlpha;
 
         obj.arAnchorGroup.position.set(l.x, l.y, l.z);
         obj.arAnchorGroup.rotation.set(l.tiltX, l.tiltY, l.roll);
         obj.arAnchorGroup.scale.setScalar(l.scaleMult);
       } else {
-        obj.arAnchorGroup.position.lerp(new THREE.Vector3(0, 0, 0), 0.18);
+        obj.arAnchorGroup.position.lerp(zeroVec, 1 - Math.exp(-14 * dt));
         obj.arAnchorGroup.rotation.set(0, 0, 0);
         obj.arAnchorGroup.scale.setScalar(1);
       }
 
-      // Smoothly track logical rotation & zoom
-      if (!isDragging || !interactiveRef.current) {
-        currentRot.x += (state.rotation.x - currentRot.x) * 0.18;
-        currentRot.y += (state.rotation.y - currentRot.y) * 0.18;
-        currentRot.z += (state.rotation.z - currentRot.z) * 0.18;
-      }
-      currentZoom += (state.zoom - currentZoom) * 0.18;
-
-      obj.boardPivot.rotation.set(currentRot.x, currentRot.y, currentRot.z);
-      obj.boardPivot.scale.setScalar(currentZoom);
-
-      // Highlighting, Teacher Spotlight & Animations
       if (obj.built) {
         applyHighlightAndSpotlight(
           obj.built,
@@ -557,7 +691,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         updateBoardAnimation(obj.built, state.activeAnimation, timeSec);
       }
 
-      // Position 3D selection ring & project floating label
+      // Selection ring + zero-re-render DOM floating label placement
       const spec = HARDWARE_BOARDS[state.boardId];
       const activeComp = state.selectedComponentId
         ? spec.components.find((c) => c.id === state.selectedComponentId)
@@ -571,22 +705,31 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
           activeComp.anchor[2],
         );
         obj.selectionRing.lookAt(camera.position);
-        const s = 0.85 + 0.15 * Math.sin(timeSec * 5);
-        obj.selectionRing.scale.setScalar(s);
+        obj.selectionRing.scale.setScalar(0.85 + 0.15 * Math.sin(timeSec * 5));
 
-        tempVec.set(activeComp.anchor[0], activeComp.anchor[1] + 0.2, activeComp.anchor[2]);
-        obj.boardPivot.localToWorld(tempVec);
-        tempVec.project(camera);
+        if (floatingLabelRef.current) {
+          tempVec.set(activeComp.anchor[0], activeComp.anchor[1] + 0.2, activeComp.anchor[2]);
+          obj.boardPivot.localToWorld(tempVec);
+          tempVec.project(camera);
 
-        const cw = container.clientWidth;
-        const ch = container.clientHeight;
-        const sx = (tempVec.x * 0.5 + 0.5) * cw;
-        const sy = (-tempVec.y * 0.5 + 0.5) * ch;
-        const inFront = tempVec.z < 1 && sx > 20 && sx < cw - 20 && sy > 20 && sy < ch - 20;
-        setFloatingLabelPos({ x: sx, y: sy, visible: inFront });
+          const cw = container.clientWidth;
+          const ch = container.clientHeight;
+          const sx = (tempVec.x * 0.5 + 0.5) * cw;
+          const sy = (-tempVec.y * 0.5 + 0.5) * ch;
+          const inFront = tempVec.z < 1 && sx > 16 && sx < cw - 16 && sy > 16 && sy < ch - 16;
+
+          if (inFront) {
+            floatingLabelRef.current.style.opacity = '1';
+            floatingLabelRef.current.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
+          } else {
+            floatingLabelRef.current.style.opacity = '0';
+          }
+        }
       } else {
         obj.selectionRing.visible = false;
-        setFloatingLabelPos((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+        if (floatingLabelRef.current) {
+          floatingLabelRef.current.style.opacity = '0';
+        }
       }
 
       renderer.render(scene, camera);
@@ -600,6 +743,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointercancel', onPointerUp);
       renderer.domElement.removeEventListener('wheel', onWheel);
       renderer.domElement.removeEventListener('contextmenu', onContextMenu);
       sceneObjectsRef.current?.built?.dispose();
@@ -610,7 +754,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [onDemoStateChange, onSelectComponent]);
+  }, []);
 
   const applyViewPreset = (preset: ViewPreset) => {
     if (!interactive) return;
@@ -648,7 +792,6 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
 
   return (
     <div className="relative h-full w-full overflow-hidden rounded-2xl border border-slate-800/80 bg-[#050912]">
-      {/* Studio Backdrop Gradient in 3D Mode */}
       {viewerMode === '3d' && (
         <div
           className="pointer-events-none absolute inset-0"
@@ -659,7 +802,6 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         />
       )}
 
-      {/* Live Webcam Feed in AR Mode */}
       <video
         ref={videoRef}
         playsInline
@@ -669,7 +811,6 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         }`}
       />
 
-      {/* Detected Tracking Card Bounding Polygon Overlay */}
       {viewerMode === 'ar' && cardDetectCorners && cardDetectCorners.length === 4 && (
         <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
           <polygon
@@ -681,74 +822,75 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         </svg>
       )}
 
-      {/* Three.js Canvas Mount */}
-      <div ref={containerRef} className="relative z-10 h-full w-full touch-none" />
+      <div ref={containerRef} className="relative z-10 h-full w-full touch-none select-none" />
 
-      {/* Top-Left Viewer Mode Switcher (AR Mode <-> Digital 3D Viewer) & Board Badge */}
-      <div className="pointer-events-auto absolute left-3 top-3 z-20 flex flex-wrap items-center gap-2">
-        <div className="flex items-center rounded-xl border border-slate-700/80 bg-slate-900/85 p-1 backdrop-blur-md shadow-lg">
-          <button
-            type="button"
-            onClick={() => onViewerModeChange('3d')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              viewerMode === '3d'
-                ? 'bg-cyan-500 text-slate-950 shadow-sm'
-                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5" />
-            3D Viewer
-          </button>
-          <button
-            type="button"
-            onClick={() => onViewerModeChange('ar')}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              viewerMode === 'ar'
-                ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-            }`}
-          >
-            <Camera className="h-3.5 w-3.5" />
-            AR Camera
-          </button>
+      {/* Responsive Top Overlay Row (Never collides on mobile!) */}
+      <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-20 flex flex-wrap items-center justify-between gap-2 sm:inset-x-3 sm:top-3">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center rounded-xl border border-slate-700/80 bg-slate-900/85 p-0.5 sm:p-1 backdrop-blur-md shadow-lg">
+            <button
+              type="button"
+              onClick={() => onViewerModeChange('3d')}
+              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-semibold transition ${
+                viewerMode === '3d'
+                  ? 'bg-cyan-500 text-slate-950 shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              3D
+            </button>
+            <button
+              type="button"
+              onClick={() => onViewerModeChange('ar')}
+              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-semibold transition ${
+                viewerMode === 'ar'
+                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+              }`}
+            >
+              <Camera className="h-3.5 w-3.5" />
+              AR
+            </button>
+          </div>
+
+          {isGuidedLocked ? (
+            <div className="flex items-center gap-1 rounded-xl border border-cyan-500/40 bg-cyan-950/75 px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-medium text-cyan-200 backdrop-blur-md">
+              <Lock className="h-3 w-3 text-cyan-400" />
+              <span className="hidden sm:inline">Following Teacher (Read-only)</span>
+              <span className="sm:hidden">Synced</span>
+            </div>
+          ) : (
+            <div className="hidden sm:flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md">
+              <Hand className="h-3.5 w-3.5 text-amber-400" />
+              Interactive Controls Active
+            </div>
+          )}
         </div>
 
-        {/* Synchronized / Exploration Pill */}
-        {isGuidedLocked ? (
-          <div className="flex items-center gap-1.5 rounded-xl border border-cyan-500/40 bg-cyan-950/75 px-3 py-1.5 text-xs font-medium text-cyan-200 backdrop-blur-md">
-            <Lock className="h-3.5 w-3.5 text-cyan-400" />
-            Following Teacher (Read-only)
-          </div>
-        ) : (
-          <div className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md">
-            <Hand className="h-3.5 w-3.5 text-amber-400" />
-            Interactive Controls Active
-          </div>
-        )}
-      </div>
-
-      {/* Top-Right View Presets (Front / Rear / Top / 3D) */}
-      <div className="pointer-events-auto absolute right-3 top-3 z-20 flex flex-wrap items-center gap-1.5">
-        {(['perspective', 'front', 'rear', 'top'] as ViewPreset[]).map((preset) => (
-          <button
-            key={preset}
-            type="button"
-            disabled={!interactive}
-            onClick={() => applyViewPreset(preset)}
-            className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium capitalize transition backdrop-blur-md ${
-              demoState.viewPreset === preset
-                ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
-                : 'border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-slate-600 hover:text-white'
-            } ${!interactive ? 'cursor-not-allowed opacity-50' : ''}`}
-          >
-            {preset === 'perspective' ? '3D Angle' : `${preset} View`}
-          </button>
-        ))}
+        {/* View Presets */}
+        <div className="pointer-events-auto flex items-center gap-1">
+          {(['perspective', 'front', 'rear', 'top'] as ViewPreset[]).map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              disabled={!interactive}
+              onClick={() => applyViewPreset(preset)}
+              className={`rounded-lg border px-2 py-1 text-[11px] sm:px-2.5 sm:py-1.5 sm:text-xs font-medium capitalize transition backdrop-blur-md ${
+                demoState.viewPreset === preset
+                  ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
+                  : 'border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-slate-600 hover:text-white'
+              } ${!interactive ? 'cursor-not-allowed opacity-50' : ''}`}
+            >
+              {preset === 'perspective' ? '3D' : preset}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* AR Mode Status & Local Placement Controls */}
       {viewerMode === 'ar' && (
-        <div className="pointer-events-auto absolute left-3 top-14 z-20 mt-1 flex max-w-md flex-col gap-2">
+        <div className="pointer-events-auto absolute left-2.5 right-2.5 top-14 z-20 sm:left-3 sm:right-auto sm:max-w-md flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-950/85 px-3 py-2 text-xs backdrop-blur-md">
             {arStatus === 'requesting' && (
               <span className="flex items-center gap-2 text-amber-300">
@@ -759,19 +901,19 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
             {arStatus === 'scanning' && (
               <span className="flex items-center gap-2 text-cyan-300">
                 <ScanLine className="h-3.5 w-3.5 animate-pulse" />
-                Scanning for AR Tracking Card... (or Place in View)
+                Point at Tracking Card or tap Place in View
               </span>
             )}
             {arStatus === 'card-locked' && (
               <span className="flex items-center gap-2 text-emerald-300 font-medium">
                 <Crosshair className="h-3.5 w-3.5" />
-                Tracking Card Locked — Local AR Anchored
+                Tracking Card Locked — AR Anchored
               </span>
             )}
             {arStatus === 'manual-placed' && (
               <span className="flex items-center gap-2 text-sky-300">
                 <Move className="h-3.5 w-3.5" />
-                Placed locally in AR (Shift+Drag to reposition)
+                Placed locally (2-finger or Shift+Drag moves)
               </span>
             )}
             {arStatus === 'error' && (
@@ -804,7 +946,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                   onClick={handleRescanCard}
                   className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25"
                 >
-                  Re-scan Card
+                  Re-scan
                 </button>
                 <button
                   type="button"
@@ -812,7 +954,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                   className="flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800/80 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
                 >
                   <QrCode className="h-3 w-3" />
-                  Tracking Card
+                  Card
                 </button>
               </div>
             )}
@@ -820,27 +962,28 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         </div>
       )}
 
-      {/* Floating 3D-Projected Label for Selected Pin / Component */}
-      {selectedSpec && floatingLabelPos.visible && (
-        <div
-          className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-full pb-3 transition-transform duration-75"
-          style={{ left: `${floatingLabelPos.x}px`, top: `${floatingLabelPos.y}px` }}
-        >
-          <div className="flex items-center gap-2 rounded-xl border border-cyan-400/70 bg-slate-950/90 px-3 py-1.5 shadow-[0_0_24px_rgba(34,211,238,0.35)] backdrop-blur-md">
+      {/* Floating 3D-Projected Label (Positioned directly via ref for 60fps zero-stutter performance) */}
+      <div
+        ref={floatingLabelRef}
+        className="pointer-events-none absolute left-0 top-0 z-20 pb-3 transition-opacity duration-150"
+        style={{ opacity: 0 }}
+      >
+        {selectedSpec && (
+          <div className="flex items-center gap-2 rounded-xl border border-cyan-400/70 bg-slate-950/90 px-2.5 py-1.5 shadow-[0_0_24px_rgba(34,211,238,0.35)] backdrop-blur-md">
             <span className="h-2.5 w-2.5 rounded-full bg-cyan-400 animate-pulse" />
             <div>
               <div className="text-xs font-bold text-white leading-tight">{selectedSpec.shortLabel}</div>
-              <div className="text-[10px] text-cyan-300 leading-tight max-w-[190px] truncate">
+              <div className="text-[10px] text-cyan-300 leading-tight max-w-[180px] truncate">
                 {selectedSpec.primaryFunction}
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Hover Tooltip */}
       {hoveredSpec && hoveredSpec.id !== demoState.selectedComponentId && (
-        <div className="pointer-events-none absolute bottom-16 left-1/2 z-20 -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-1 text-xs text-slate-200 backdrop-blur-md">
+        <div className="pointer-events-none absolute bottom-16 left-1/2 z-20 hidden sm:block -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-1 text-xs text-slate-200 backdrop-blur-md">
           <span className="font-semibold text-cyan-300">{hoveredSpec.shortLabel}</span>
           <span className="mx-1.5 text-slate-500">•</span>
           <span>{hoveredSpec.name}</span>
@@ -849,33 +992,35 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
 
       {/* Guided Mode Lock Toast */}
       {lockedNotice && isGuidedLocked && (
-        <div className="pointer-events-auto absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-amber-500/50 bg-slate-950/95 px-4 py-2.5 text-xs text-amber-200 shadow-2xl backdrop-blur-md">
-          <Lock className="h-4 w-4 text-amber-400 shrink-0" />
-          <span>Guided Mode follows the teacher.</span>
+        <div className="pointer-events-auto absolute left-1/2 top-14 z-30 flex w-[92%] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-slate-950/95 px-3.5 py-2 text-xs text-amber-200 shadow-2xl backdrop-blur-md">
+          <div className="flex items-center gap-2">
+            <Lock className="h-4 w-4 text-amber-400 shrink-0" />
+            <span>Guided Mode follows the teacher.</span>
+          </div>
           {onSwitchToExplore && (
             <button
               type="button"
               onClick={onSwitchToExplore}
-              className="rounded-lg bg-amber-500 px-2.5 py-1 font-semibold text-slate-950 hover:bg-amber-400"
+              className="shrink-0 rounded-lg bg-amber-500 px-2.5 py-1 font-semibold text-slate-950 hover:bg-amber-400"
             >
-              Explore Independently
+              Explore
             </button>
           )}
         </div>
       )}
 
       {/* Bottom Controls Bar */}
-      <div className="pointer-events-auto absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-[11px] text-slate-400 backdrop-blur-md">
+      <div className="pointer-events-auto absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center justify-between gap-2 sm:bottom-3 sm:left-3 sm:right-3">
+        <div className="hidden sm:flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-[11px] text-slate-400 backdrop-blur-md">
           <Eye className="h-3.5 w-3.5 text-cyan-400" />
           <span>
             {interactive
-              ? 'Drag to rotate • Scroll to zoom • Click any pin or IC'
+              ? 'Drag to rotate • Scroll/pinch to zoom • Tap any pin or IC'
               : 'Synced live to Teacher demonstration'}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/85 p-1 backdrop-blur-md">
+        <div className="ml-auto flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-950/85 p-1 backdrop-blur-md">
           <button
             type="button"
             disabled={!interactive}
@@ -885,7 +1030,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
           >
             <ZoomOut className="h-4 w-4" />
           </button>
-          <span className="min-w-[44px] text-center font-mono text-xs text-slate-300">
+          <span className="min-w-[40px] text-center font-mono text-xs text-slate-300">
             {Math.round(demoState.zoom * 100)}%
           </span>
           <button
@@ -903,10 +1048,10 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
             disabled={!interactive}
             onClick={onResetView}
             title="Reset Model View"
-            className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+            className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            Reset
+            <span className="hidden xs:inline sm:inline">Reset</span>
           </button>
         </div>
       </div>
