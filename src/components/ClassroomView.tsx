@@ -41,12 +41,16 @@ import {
   ViewerMode,
 } from '@shared/types';
 import { BOARD_LIST, HARDWARE_BOARDS, PRESET_QUIZZES } from '../data/boards';
+import { ThemeMode } from '../lib/theme';
 import { HardwareViewport } from './HardwareViewport';
 import { ComponentInspectorPanel } from './ComponentInspectorPanel';
 import { TeacherShareModal } from './TeacherShareModal';
+import { ThemeToggleButton } from './ThemeToggleButton';
 
 interface ClassroomViewProps {
   role: UserRole;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   connectionStatus: 'connected' | 'reconnecting' | 'disconnected' | 'standalone';
   sessionState: ClassroomSessionState | null;
   studentId?: string;
@@ -78,6 +82,8 @@ type SideTab = 'inspector' | 'classroom';
 
 export const ClassroomView: React.FC<ClassroomViewProps> = ({
   role,
+  theme,
+  onToggleTheme,
   connectionStatus,
   sessionState,
   studentId,
@@ -108,18 +114,15 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
   const [announceDraft, setAnnounceDraft] = useState('');
   const [dismissedAnnouncementId, setDismissedAnnouncementId] = useState<string | null>(null);
 
-  // Custom quiz builder state (Teacher)
   const [showCustomQuiz, setShowCustomQuiz] = useState(false);
   const [customQ, setCustomQ] = useState('');
   const [customOpts, setCustomOpts] = useState(['', '', '', '']);
   const [customCorrect, setCustomCorrect] = useState(0);
   const [customExpl, setCustomExpl] = useState('');
 
-  // Self-learn local quiz practice state
   const [selfQuizIndex, setSelfQuizIndex] = useState(0);
   const [selfQuizAnswer, setSelfQuizAnswer] = useState<number | null>(null);
 
-  // Active DemoState displayed in viewport
   const activeDemoState: DemoState = useMemo(() => {
     if (role === 'teacher' && sessionState) return sessionState.demoState;
     if (role === 'student' && sessionState) {
@@ -218,39 +221,39 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
   const sessionEnded = sessionState?.status === 'ended';
 
   return (
-    <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#070b14] text-slate-100">
+    <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-zinc-50 text-zinc-950 transition-colors dark:bg-black dark:text-neutral-100">
       {/* Top Classroom Header */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-950/90 px-2.5 py-2 sm:px-5 sm:py-2.5">
-        {/* Left: Identity & Active Lesson */}
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-white px-2.5 py-2 dark:border-neutral-800 dark:bg-[#0a0a0a] sm:px-5 sm:py-2.5">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-500 text-slate-950">
-            <Cpu className="h-5 w-5" />
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-950 text-white dark:bg-white dark:text-black">
+            <Cpu className="h-4.5 w-4.5" />
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-bold text-white truncate">{activeBoardSpec.name}</span>
+              <span className="truncate text-sm font-bold text-zinc-950 dark:text-white">
+                {activeBoardSpec.name}
+              </span>
               {role === 'teacher' && (
-                <span className="rounded-md bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-cyan-300">
+                <span className="rounded-md bg-zinc-950 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white dark:bg-white dark:text-black">
                   Teacher Host
                 </span>
               )}
               {role === 'student' && (
-                <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                   Student • {studentName}
                 </span>
               )}
               {role === 'self-learn' && (
-                <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                <span className="rounded-md bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
                   Self-Learning Lab
                 </span>
               )}
-              {/* Connection Status */}
               {role !== 'self-learn' && (
                 <span
                   className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
                     connectionStatus === 'connected'
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'bg-amber-500/15 text-amber-300'
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                   }`}
                 >
                   <Radio className="h-2.5 w-2.5" />
@@ -258,39 +261,41 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                 </span>
               )}
             </div>
-            <div className="truncate text-[11px] text-slate-400">{activeDemoState.lessonTitle}</div>
+            <div className="truncate text-[11px] text-zinc-500 dark:text-neutral-400">
+              {activeDemoState.lessonTitle}
+            </div>
           </div>
         </div>
 
-        {/* Center/Right: Role-Specific Primary Controls */}
-        <div className="flex flex-wrap items-center gap-2">
+        {/* Right Controls */}
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {/* STUDENT DUAL INTERACTION MODE TOGGLE */}
           {role === 'student' && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center rounded-xl border border-slate-700 bg-slate-900 p-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center rounded-xl border border-zinc-200 bg-zinc-100 p-0.5 dark:border-neutral-800 dark:bg-neutral-900">
                 <button
                   type="button"
                   onClick={() => onStudentToggleMode('guided')}
-                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
                     studentMode === 'guided'
-                      ? 'bg-cyan-500 text-slate-950 shadow-sm'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-zinc-950 text-white shadow-xs dark:bg-white dark:text-black'
+                      : 'text-zinc-600 hover:text-zinc-950 dark:text-neutral-300 dark:hover:text-white'
                   }`}
                 >
                   <Lock className="h-3.5 w-3.5" />
-                  Guided Mode
+                  Guided
                 </button>
                 <button
                   type="button"
                   onClick={() => onStudentToggleMode('exploration')}
-                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
                     studentMode === 'exploration'
-                      ? 'bg-amber-500 text-slate-950 shadow-sm'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-amber-500 text-black shadow-xs'
+                      : 'text-zinc-600 hover:text-zinc-950 dark:text-neutral-300 dark:hover:text-white'
                   }`}
                 >
                   <Compass className="h-3.5 w-3.5" />
-                  Exploration Mode
+                  Explore
                 </button>
               </div>
 
@@ -298,60 +303,65 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onStudentToggleMode('guided')}
-                  className="flex items-center gap-1.5 rounded-xl border border-cyan-400/50 bg-cyan-500/15 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25"
+                  className="flex items-center gap-1.5 rounded-xl border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-900 hover:bg-zinc-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Return to Teacher Demo
+                  <span className="hidden sm:inline">Return to Teacher Demo</span>
+                  <span className="sm:hidden">Sync</span>
                 </button>
               )}
             </div>
           )}
 
-          {/* TEACHER SESSION SHARE & TELEMETRY */}
+          {/* TEACHER SESSION CONTROLS */}
           {role === 'teacher' && sessionState && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="hidden items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-1.5 text-xs sm:flex">
-                <span className="flex items-center gap-1 text-slate-200 font-semibold">
-                  <Users className="h-3.5 w-3.5 text-cyan-400" />
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+              <div className="hidden items-center gap-3 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs dark:border-neutral-800 dark:bg-neutral-900 sm:flex">
+                <span className="flex items-center gap-1 font-semibold text-zinc-900 dark:text-neutral-100">
+                  <Users className="h-3.5 w-3.5 text-zinc-500 dark:text-neutral-400" />
                   {sessionState.students.length}
                 </span>
-                <span className="text-cyan-300">{guidedCount} Guided</span>
-                <span className="text-amber-300">{exploreCount} Exploring</span>
+                <span className="text-zinc-700 dark:text-neutral-300">{guidedCount} Guided</span>
+                <span className="text-amber-600 dark:text-amber-300">{exploreCount} Exploring</span>
               </div>
 
               <button
                 type="button"
                 onClick={handleCopyCode}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 font-mono text-xs font-bold text-cyan-300 hover:border-cyan-500"
+                className="flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 font-mono text-xs font-bold text-zinc-950 hover:border-zinc-400 dark:border-neutral-800 dark:bg-neutral-900 dark:text-white dark:hover:border-neutral-600"
               >
                 {sessionState.sessionCode}
-                <Copy className="h-3.5 w-3.5 text-slate-400" />
-                {copiedCode && <span className="font-sans text-[10px] text-emerald-400">Copied!</span>}
+                <Copy className="h-3.5 w-3.5 text-zinc-500 dark:text-neutral-400" />
+                {copiedCode && (
+                  <span className="font-sans text-[10px] text-emerald-600 dark:text-emerald-400">
+                    Copied
+                  </span>
+                )}
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowShareModal(true)}
-                className="flex items-center gap-1.5 rounded-xl bg-cyan-500/15 border border-cyan-500/40 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25"
+                className="flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-zinc-100 px-2.5 py-1.5 text-xs font-semibold text-zinc-900 hover:bg-zinc-200 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800"
               >
                 <QrCode className="h-3.5 w-3.5" />
-                QR Share
+                <span className="hidden sm:inline">QR Share</span>
               </button>
 
               <button
                 type="button"
                 onClick={onTeacherEndSession}
-                className="flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
+                className="flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-500/20 dark:text-rose-200"
               >
                 <Power className="h-3.5 w-3.5" />
-                End Session
+                <span className="hidden sm:inline">End Session</span>
               </button>
             </div>
           )}
 
           {/* SELF-LEARN BOARD SWITCHER */}
           {role === 'self-learn' && (
-            <div className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900 p-1">
+            <div className="flex items-center gap-1 rounded-xl border border-zinc-200 bg-zinc-100 p-1 dark:border-neutral-800 dark:bg-neutral-900">
               {BOARD_LIST.map((b) => (
                 <button
                   key={b.id}
@@ -363,8 +373,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                   }}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                     activeDemoState.boardId === b.id
-                      ? 'bg-amber-500 text-slate-950'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-black'
+                      : 'text-zinc-600 hover:text-zinc-950 dark:text-neutral-300 dark:hover:text-white'
                   }`}
                 >
                   {b.id === 'arduino-uno' ? 'Arduino Uno' : b.id === 'esp32' ? 'ESP32' : 'Raspberry Pi 4'}
@@ -373,11 +383,13 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
             </div>
           )}
 
+          <ThemeToggleButton theme={theme} onToggle={onToggleTheme} compact />
+
           <button
             type="button"
             onClick={() => setPanelOpen((v) => !v)}
             title={panelOpen ? 'Minimize side panel' : 'Open side panel'}
-            className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white"
+            className="flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white"
           >
             {panelOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
             <span className="hidden md:inline">{panelOpen ? 'Minimize' : 'Panel'}</span>
@@ -387,7 +399,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
             <button
               type="button"
               onClick={onLeave}
-              className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 hover:text-white"
+              className="flex items-center gap-1 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white"
             >
               <LogOut className="h-3.5 w-3.5" />
               Exit
@@ -398,15 +410,15 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
 
       {/* Session Ended Banner */}
       {sessionEnded && (
-        <div className="flex items-center justify-between bg-rose-950/90 px-4 py-2.5 text-xs text-rose-100 border-b border-rose-500/40">
+        <div className="flex items-center justify-between border-b border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-800 dark:text-rose-100">
           <div className="flex items-center gap-2 font-medium">
-            <AlertTriangle className="h-4 w-4 text-rose-400" />
+            <AlertTriangle className="h-4 w-4 text-rose-500" />
             This classroom session has ended by the instructor. You can return to the lobby or continue in Self-Learning Lab.
           </div>
           <button
             type="button"
             onClick={onLeave}
-            className="rounded-lg bg-rose-500 px-3 py-1 font-semibold text-white hover:bg-rose-400"
+            className="rounded-lg bg-rose-600 px-3 py-1 font-semibold text-white hover:bg-rose-500"
           >
             Back to Lobby
           </button>
@@ -420,6 +432,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
           <HardwareViewport
             demoState={activeDemoState}
             viewerMode={viewerMode}
+            theme={theme}
             onViewerModeChange={onViewerModeChange}
             interactive={isInteractive && !sessionEnded}
             isGuidedLocked={isGuidedLocked}
@@ -431,23 +444,26 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
             }
           />
 
-          {/* Live Teacher Announcement Toast for Students (visible in both Guided & Exploration!) */}
           {role === 'student' &&
             latestAnnouncement &&
             latestAnnouncement.id !== dismissedAnnouncementId && (
-              <div className="pointer-events-auto absolute bottom-16 left-3 right-3 z-20 mx-auto max-w-xl rounded-2xl border border-cyan-500/50 bg-slate-950/90 px-4 py-2.5 shadow-2xl backdrop-blur-md">
+              <div className="pointer-events-auto absolute bottom-16 left-3 right-3 z-20 mx-auto max-w-xl rounded-2xl border border-zinc-300 bg-white/95 px-4 py-2.5 shadow-xl backdrop-blur-md dark:border-neutral-700 dark:bg-[#111111]/95">
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-start gap-2.5">
-                    <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-cyan-400" />
+                    <Megaphone className="mt-0.5 h-4 w-4 shrink-0 text-cyan-600 dark:text-cyan-400" />
                     <div className="text-xs">
-                      <span className="font-bold text-cyan-300">{latestAnnouncement.author}: </span>
-                      <span className="text-slate-100">{latestAnnouncement.text}</span>
+                      <span className="font-bold text-zinc-950 dark:text-white">
+                        {latestAnnouncement.author}:{' '}
+                      </span>
+                      <span className="text-zinc-700 dark:text-neutral-200">
+                        {latestAnnouncement.text}
+                      </span>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setDismissedAnnouncementId(latestAnnouncement.id)}
-                    className="text-[11px] text-slate-400 hover:text-white"
+                    className="text-[11px] text-zinc-500 hover:text-zinc-950 dark:text-neutral-400 dark:hover:text-white"
                   >
                     Dismiss
                   </button>
@@ -455,7 +471,6 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
               </div>
             )}
 
-          {/* Active Quick Knowledge Check Floating Banner for Students */}
           {role === 'student' && activeQuiz && sideTab !== 'classroom' && (
             <button
               type="button"
@@ -463,18 +478,18 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                 setPanelOpen(true);
                 setSideTab('classroom');
               }}
-              className="pointer-events-auto absolute right-3 bottom-16 z-20 flex items-center gap-2 rounded-xl border border-amber-400/70 bg-amber-500/20 px-3.5 py-2 text-xs font-bold text-amber-200 shadow-lg backdrop-blur-md hover:bg-amber-500/30"
+              className="pointer-events-auto absolute bottom-16 right-3 z-20 flex items-center gap-2 rounded-xl border border-amber-500/60 bg-amber-500/20 px-3.5 py-2 text-xs font-bold text-amber-800 shadow-lg backdrop-blur-md hover:bg-amber-500/30 dark:text-amber-200"
             >
-              <HelpCircle className="h-4 w-4 text-amber-300 animate-pulse" />
+              <HelpCircle className="h-4 w-4 animate-pulse text-amber-600 dark:text-amber-300" />
               Live Knowledge Check — Tap to Answer
             </button>
           )}
         </div>
 
-        {/* Minimized Floating Pill (especially handy on mobile!) */}
+        {/* Minimized Floating Pill (Mobile) */}
         {!panelOpen && (
-          <div className="pointer-events-auto flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-slate-800 bg-slate-900/95 px-3 py-2 shadow-xl backdrop-blur-md md:hidden">
-            <div className="min-w-0 truncate text-xs text-slate-300">
+          <div className="pointer-events-auto flex shrink-0 items-center justify-between gap-2 rounded-2xl border border-zinc-200 bg-white px-3 py-2 shadow-sm dark:border-neutral-800 dark:bg-[#111111] md:hidden">
+            <div className="min-w-0 truncate text-xs text-zinc-600 dark:text-neutral-300">
               {activeDemoState.selectedComponentId
                 ? activeBoardSpec.components.find((c) => c.id === activeDemoState.selectedComponentId)
                     ?.shortLabel || 'Component Selected'
@@ -483,7 +498,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
             <button
               type="button"
               onClick={() => setPanelOpen(true)}
-              className="shrink-0 rounded-xl bg-cyan-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-cyan-400"
+              className="shrink-0 rounded-xl bg-zinc-950 px-3 py-1.5 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
             >
               Open Panel
             </button>
@@ -492,16 +507,15 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
 
         {/* Right Side Panel (Desktop) / Compact Bottom Drawer (Mobile) */}
         {panelOpen && (
-          <aside className="flex h-[46dvh] w-full shrink-0 flex-col gap-2.5 overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/95 p-2.5 shadow-2xl backdrop-blur-md md:h-auto md:w-[360px] md:max-w-[370px] md:border-0 md:bg-transparent md:p-0 md:shadow-none">
-            {/* Panel Tab Switcher + Explicit Minimize Button */}
-            <div className="flex shrink-0 items-center gap-1.5 rounded-2xl border border-slate-800 bg-slate-900/90 p-1">
+          <aside className="flex h-[46dvh] w-full shrink-0 flex-col gap-2.5 overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-50 p-2.5 shadow-xl dark:border-neutral-800 dark:bg-[#0a0a0a] md:h-auto md:w-[360px] md:max-w-[370px] md:border-0 md:bg-transparent md:p-0 md:shadow-none">
+            <div className="flex shrink-0 items-center gap-1.5 rounded-2xl border border-zinc-200 bg-white p-1 dark:border-neutral-800 dark:bg-[#111111]">
               <button
                 type="button"
                 onClick={() => setSideTab('inspector')}
-                className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+                className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold transition ${
                   sideTab === 'inspector'
-                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                    : 'border-transparent text-zinc-600 hover:text-zinc-950 dark:text-neutral-400 dark:hover:text-white'
                 }`}
               >
                 <Cpu className="h-3.5 w-3.5" />
@@ -510,10 +524,10 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
               <button
                 type="button"
                 onClick={() => setSideTab('classroom')}
-                className={`relative flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition ${
+                className={`relative flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold transition ${
                   sideTab === 'classroom'
-                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/40'
-                    : 'text-slate-400 hover:text-white'
+                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                    : 'border-transparent text-zinc-600 hover:text-zinc-950 dark:text-neutral-400 dark:hover:text-white'
                 }`}
               >
                 {role === 'teacher' ? (
@@ -525,9 +539,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                   <>
                     <Bell className="h-3.5 w-3.5" />
                     Class & Quiz
-                    {activeQuiz && (
-                      <span className="h-2 w-2 rounded-full bg-amber-400 animate-ping" />
-                    )}
+                    {activeQuiz && <span className="h-2 w-2 rounded-full bg-amber-400 animate-ping" />}
                   </>
                 ) : (
                   <>
@@ -540,14 +552,13 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                 type="button"
                 onClick={() => setPanelOpen(false)}
                 title="Minimize panel"
-                className="flex items-center justify-center rounded-xl bg-slate-800/90 p-2 text-slate-300 hover:bg-slate-700 hover:text-white"
+                className="flex items-center justify-center rounded-xl bg-zinc-100 p-2 text-zinc-600 hover:bg-zinc-200 hover:text-zinc-950 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700 dark:hover:text-white"
               >
                 <ChevronDown className="h-4 w-4 md:hidden" />
                 <Minimize2 className="hidden h-4 w-4 md:block" />
               </button>
             </div>
 
-            {/* Tab Content */}
             <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
               {sideTab === 'inspector' ? (
                 <ComponentInspectorPanel
@@ -561,9 +572,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                   {/* TEACHER CONTROLS */}
                   {role === 'teacher' && sessionState && (
                     <>
-                      {/* Board Switcher */}
-                      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5">
-                        <div className="mb-2 text-xs font-semibold text-slate-200">
+                      <div className="rounded-2xl border border-zinc-200 bg-white p-3.5 dark:border-neutral-800 dark:bg-[#111111]">
+                        <div className="mb-2 text-xs font-semibold text-zinc-900 dark:text-neutral-200">
                           Active Hardware Model
                         </div>
                         <div className="grid grid-cols-3 gap-1.5">
@@ -574,8 +584,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                               onClick={() => onTeacherChangeBoard(b.id)}
                               className={`rounded-xl border px-2 py-2 text-[11px] font-semibold transition ${
                                 activeDemoState.boardId === b.id
-                                  ? 'border-cyan-400 bg-cyan-500/20 text-cyan-200'
-                                  : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-white'
+                                  ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                                  : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:text-zinc-950 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400 dark:hover:text-white'
                               }`}
                             >
                               {b.id === 'arduino-uno' ? 'Uno R3' : b.id === 'esp32' ? 'ESP32' : 'Pi 4B'}
@@ -584,14 +594,15 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Spotlight & Animations */}
-                      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5 space-y-3">
+                      <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-3.5 dark:border-neutral-800 dark:bg-[#111111]">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
-                            <Sparkles className="h-4 w-4 text-cyan-400" />
+                            <Sparkles className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
                             <div>
-                              <div className="text-xs font-semibold text-white">Teacher Spotlight</div>
-                              <div className="text-[10px] text-slate-400">
+                              <div className="text-xs font-semibold text-zinc-950 dark:text-white">
+                                Teacher Spotlight
+                              </div>
+                              <div className="text-[10px] text-zinc-500 dark:text-neutral-400">
                                 Dim other parts when a pin/IC is selected
                               </div>
                             </div>
@@ -605,8 +616,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                             }
                             className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
                               activeDemoState.spotlightEnabled
-                                ? 'bg-cyan-500 text-slate-950'
-                                : 'bg-slate-800 text-slate-300'
+                                ? 'bg-zinc-950 text-white dark:bg-white dark:text-black'
+                                : 'bg-zinc-200 text-zinc-700 dark:bg-neutral-800 dark:text-neutral-300'
                             }`}
                           >
                             {activeDemoState.spotlightEnabled ? 'ON' : 'OFF'}
@@ -614,8 +625,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                         </div>
 
                         <div>
-                          <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                            <Activity className="h-3.5 w-3.5 text-emerald-400" />
+                          <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-neutral-200">
+                            <Activity className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                             Synchronized Demo Animations
                           </div>
                           <div className="grid grid-cols-2 gap-1.5">
@@ -633,8 +644,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                                 onClick={() => onTeacherUpdateDemo({ activeAnimation: anim })}
                                 className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium transition ${
                                   activeDemoState.activeAnimation === anim
-                                    ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                                    : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700'
+                                    ? 'border-emerald-600 bg-emerald-500/15 text-emerald-800 dark:border-emerald-400 dark:text-emerald-200'
+                                    : 'border-zinc-200 bg-zinc-50 text-zinc-700 hover:border-zinc-300 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:border-neutral-700'
                                 }`}
                               >
                                 <Play className="h-3 w-3" />
@@ -645,37 +656,42 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Connected Students Roster */}
-                      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5">
+                      <div className="rounded-2xl border border-zinc-200 bg-white p-3.5 dark:border-neutral-800 dark:bg-[#111111]">
                         <div className="mb-2 flex items-center justify-between">
-                          <span className="text-xs font-semibold text-slate-200">
+                          <span className="text-xs font-semibold text-zinc-900 dark:text-neutral-200">
                             Connected Students ({sessionState.students.length})
                           </span>
-                          <span className="text-[11px] text-slate-400">
+                          <span className="text-[11px] text-zinc-500 dark:text-neutral-400">
                             {guidedCount} Guided • {exploreCount} Explore
                           </span>
                         </div>
                         {sessionState.students.length === 0 ? (
-                          <p className="rounded-xl bg-slate-950/60 p-3 text-center text-xs text-slate-500">
-                            No students joined yet. Share code <strong className="font-mono text-cyan-300">{sessionState.sessionCode}</strong> or QR!
+                          <p className="rounded-xl bg-zinc-100 p-3 text-center text-xs text-zinc-500 dark:bg-neutral-950 dark:text-neutral-500">
+                            No students joined yet. Share code{' '}
+                            <strong className="font-mono text-zinc-950 dark:text-white">
+                              {sessionState.sessionCode}
+                            </strong>{' '}
+                            or QR!
                           </p>
                         ) : (
                           <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
                             {sessionState.students.map((st) => (
                               <div
                                 key={st.studentId}
-                                className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs"
+                                className="flex items-center justify-between rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs dark:border-neutral-800 dark:bg-neutral-950"
                               >
-                                <span className="font-medium text-slate-200 truncate">{st.name}</span>
+                                <span className="truncate font-medium text-zinc-900 dark:text-neutral-200">
+                                  {st.name}
+                                </span>
                                 <div className="flex items-center gap-1.5">
-                                  <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 uppercase">
+                                  <span className="rounded bg-zinc-200 px-1.5 py-0.5 font-mono text-[10px] uppercase text-zinc-700 dark:bg-neutral-800 dark:text-neutral-300">
                                     {st.viewerMode}
                                   </span>
                                   <span
                                     className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
                                       st.mode === 'guided'
-                                        ? 'bg-cyan-500/20 text-cyan-300'
-                                        : 'bg-amber-500/20 text-amber-300'
+                                        ? 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300'
+                                        : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                                     }`}
                                   >
                                     {st.mode === 'guided' ? 'Guided' : 'Exploring'}
@@ -687,10 +703,9 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                         )}
                       </div>
 
-                      {/* Broadcast Announcement */}
-                      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5">
-                        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                          <Megaphone className="h-3.5 w-3.5 text-cyan-400" />
+                      <div className="rounded-2xl border border-zinc-200 bg-white p-3.5 dark:border-neutral-800 dark:bg-[#111111]">
+                        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-neutral-200">
+                          <Megaphone className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
                           Class Announcement
                         </div>
                         <form onSubmit={handleSendAnnouncement} className="flex gap-2">
@@ -699,29 +714,28 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                             value={announceDraft}
                             onChange={(e) => setAnnounceDraft(e.target.value)}
                             placeholder="Send instruction to all students..."
-                            className="min-w-0 flex-1 rounded-xl border border-slate-700 bg-slate-950/80 px-3 py-2 text-xs text-white focus:border-cyan-400 focus:outline-none"
+                            className="min-w-0 flex-1 rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-neutral-500"
                           />
                           <button
                             type="submit"
-                            className="rounded-xl bg-cyan-500 px-3 py-2 text-slate-950 hover:bg-cyan-400"
+                            className="rounded-xl bg-zinc-950 px-3 py-2 text-white hover:bg-zinc-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
                           >
                             <Send className="h-3.5 w-3.5" />
                           </button>
                         </form>
                       </div>
 
-                      {/* Quick Knowledge Check */}
-                      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5">
+                      <div className="rounded-2xl border border-zinc-200 bg-white p-3.5 dark:border-neutral-800 dark:bg-[#111111]">
                         <div className="mb-2 flex items-center justify-between">
-                          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                            <HelpCircle className="h-3.5 w-3.5 text-amber-400" />
+                          <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-neutral-200">
+                            <HelpCircle className="h-3.5 w-3.5 text-amber-500" />
                             Quick Knowledge Check
                           </div>
                           {!activeQuiz && (
                             <button
                               type="button"
                               onClick={() => setShowCustomQuiz((v) => !v)}
-                              className="text-[11px] font-medium text-cyan-300 hover:underline"
+                              className="text-[11px] font-medium text-cyan-600 hover:underline dark:text-cyan-400"
                             >
                               {showCustomQuiz ? 'Use Presets' : '+ Custom'}
                             </button>
@@ -730,7 +744,9 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
 
                         {activeQuiz ? (
                           <div className="space-y-2.5 text-xs">
-                            <div className="font-medium text-white">{activeQuiz.question}</div>
+                            <div className="font-medium text-zinc-950 dark:text-white">
+                              {activeQuiz.question}
+                            </div>
                             <div className="space-y-1">
                               {activeQuiz.options.map((opt, idx) => {
                                 const count = Object.values(activeQuiz.responses).filter(
@@ -743,12 +759,12 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                                     key={idx}
                                     className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 ${
                                       isCorrect
-                                        ? 'border-emerald-500 bg-emerald-500/20 text-emerald-200'
-                                        : 'border-slate-800 bg-slate-950/70 text-slate-300'
+                                        ? 'border-emerald-500 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200'
+                                        : 'border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300'
                                     }`}
                                   >
                                     <span className="truncate pr-2">{opt}</span>
-                                    <span className="font-mono text-[11px] text-cyan-300">
+                                    <span className="font-mono text-[11px] text-cyan-700 dark:text-cyan-300">
                                       {count}/{total}
                                     </span>
                                   </div>
@@ -760,7 +776,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={onTeacherRevealQuiz}
-                                  className="flex-1 rounded-xl bg-emerald-500 py-2 font-bold text-slate-950 hover:bg-emerald-400"
+                                  className="flex-1 rounded-xl bg-emerald-600 py-2 font-bold text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-black"
                                 >
                                   Reveal Answer
                                 </button>
@@ -768,7 +784,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                               <button
                                 type="button"
                                 onClick={onTeacherCloseQuiz}
-                                className="flex-1 rounded-xl border border-slate-700 bg-slate-800 py-2 font-semibold text-slate-200 hover:bg-slate-700"
+                                className="flex-1 rounded-xl border border-zinc-300 bg-zinc-100 py-2 font-semibold text-zinc-900 hover:bg-zinc-200 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
                               >
                                 Close Quiz
                               </button>
@@ -782,7 +798,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                               value={customQ}
                               onChange={(e) => setCustomQ(e.target.value)}
                               placeholder="Enter question..."
-                              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
+                              className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-zinc-950 dark:border-neutral-800 dark:bg-neutral-950 dark:text-white"
                             />
                             {customOpts.map((opt, i) => (
                               <div key={i} className="flex items-center gap-1.5">
@@ -801,7 +817,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                                     setCustomOpts(copy);
                                   }}
                                   placeholder={`Option ${i + 1}`}
-                                  className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-white"
+                                  className="flex-1 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-zinc-950 dark:border-neutral-800 dark:bg-neutral-950 dark:text-white"
                                 />
                               </div>
                             ))}
@@ -810,11 +826,11 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                               value={customExpl}
                               onChange={(e) => setCustomExpl(e.target.value)}
                               placeholder="Explanation (shown after reveal)"
-                              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
+                              className="w-full rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1.5 text-zinc-950 dark:border-neutral-800 dark:bg-neutral-950 dark:text-white"
                             />
                             <button
                               type="submit"
-                              className="w-full rounded-xl bg-amber-500 py-2 font-bold text-slate-950 hover:bg-amber-400"
+                              className="w-full rounded-xl bg-amber-500 py-2 font-bold text-black hover:bg-amber-400"
                             >
                               Send Quiz to Class
                             </button>
@@ -833,10 +849,10 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                                     explanation: q.explanation,
                                   })
                                 }
-                                className="w-full rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-left text-xs text-slate-200 hover:border-amber-400/50 hover:bg-slate-900"
+                                className="w-full rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-left text-xs text-zinc-800 hover:border-amber-500/60 hover:bg-zinc-100 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:bg-neutral-900"
                               >
-                                <div className="font-medium line-clamp-2">{q.question}</div>
-                                <div className="mt-1 text-[10px] font-semibold text-amber-400">
+                                <div className="line-clamp-2 font-medium">{q.question}</div>
+                                <div className="mt-1 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
                                   Launch Knowledge Check →
                                 </div>
                               </button>
@@ -850,22 +866,26 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                   {/* STUDENT CLASSROOM FEED & QUIZ */}
                   {role === 'student' && sessionState && (
                     <>
-                      {/* Current Demo State Card */}
-                      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5 text-xs">
+                      <div className="rounded-2xl border border-zinc-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-[#111111]">
                         <div className="flex items-center justify-between">
-                          <span className="font-semibold text-white">Classroom Status</span>
-                          <span className="font-mono text-cyan-300">{sessionState.sessionCode}</span>
+                          <span className="font-semibold text-zinc-950 dark:text-white">Classroom Status</span>
+                          <span className="font-mono font-bold text-zinc-950 dark:text-white">
+                            {sessionState.sessionCode}
+                          </span>
                         </div>
-                        <div className="mt-1.5 text-slate-400">
-                          Instructor: <span className="text-slate-200">{sessionState.teacherName}</span>
+                        <div className="mt-1.5 text-zinc-500 dark:text-neutral-400">
+                          Instructor:{' '}
+                          <span className="text-zinc-900 dark:text-neutral-200">
+                            {sessionState.teacherName}
+                          </span>
                         </div>
-                        <div className="mt-1 text-slate-400">
+                        <div className="mt-1 text-zinc-500 dark:text-neutral-400">
                           Your Mode:{' '}
                           <span
                             className={
                               studentMode === 'guided'
-                                ? 'font-semibold text-cyan-300'
-                                : 'font-semibold text-amber-300'
+                                ? 'font-semibold text-cyan-700 dark:text-cyan-300'
+                                : 'font-semibold text-amber-700 dark:text-amber-300'
                             }
                           >
                             {studentMode === 'guided' ? 'Guided (Synchronized)' : 'Exploration (Local)'}
@@ -875,7 +895,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onStudentToggleMode('guided')}
-                            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-cyan-500 py-2 font-bold text-slate-950 hover:bg-cyan-400"
+                            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-zinc-950 py-2 font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
                             Return to Teacher Demo
@@ -883,14 +903,15 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                         )}
                       </div>
 
-                      {/* Live Knowledge Check */}
                       {activeQuiz && (
-                        <div className="rounded-2xl border border-amber-500/50 bg-amber-950/20 p-3.5 text-xs">
-                          <div className="mb-1.5 flex items-center gap-1.5 font-bold text-amber-300">
+                        <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs">
+                          <div className="mb-1.5 flex items-center gap-1.5 font-bold text-amber-700 dark:text-amber-300">
                             <HelpCircle className="h-4 w-4" />
                             Live Knowledge Check
                           </div>
-                          <p className="mb-2.5 font-medium text-white">{activeQuiz.question}</p>
+                          <p className="mb-2.5 font-medium text-zinc-950 dark:text-white">
+                            {activeQuiz.question}
+                          </p>
                           <div className="space-y-1.5">
                             {activeQuiz.options.map((opt, idx) => {
                               const picked = myQuizAnswer === idx;
@@ -905,45 +926,49 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                                   onClick={() => onStudentAnswerQuiz(idx)}
                                   className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
                                     isCorrect
-                                      ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                                      ? 'border-emerald-500 bg-emerald-500/20 text-emerald-900 dark:text-emerald-100'
                                       : isWrongPicked
-                                        ? 'border-rose-400 bg-rose-500/20 text-rose-100'
+                                        ? 'border-rose-500 bg-rose-500/20 text-rose-900 dark:text-rose-100'
                                         : picked
-                                          ? 'border-cyan-400 bg-cyan-500/20 text-white'
-                                          : 'border-slate-700 bg-slate-950/70 text-slate-200 hover:border-slate-500'
+                                          ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                                          : 'border-zinc-200 bg-white text-zinc-800 hover:border-zinc-400 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-600'
                                   }`}
                                 >
                                   <span>{opt}</span>
-                                  {picked && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-cyan-300" />}
+                                  {picked && <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />}
                                 </button>
                               );
                             })}
                           </div>
                           {activeQuiz.revealed && (
-                            <div className="mt-2.5 rounded-xl border border-emerald-500/40 bg-emerald-950/40 p-2.5 text-[11px] text-emerald-200">
+                            <div className="mt-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-2.5 text-[11px] text-emerald-900 dark:text-emerald-200">
                               <strong>Explanation:</strong> {activeQuiz.explanation}
                             </div>
                           )}
                         </div>
                       )}
 
-                      {/* Announcements Feed */}
-                      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5">
-                        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                          <Megaphone className="h-3.5 w-3.5 text-cyan-400" />
+                      <div className="rounded-2xl border border-zinc-200 bg-white p-3.5 dark:border-neutral-800 dark:bg-[#111111]">
+                        <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-neutral-200">
+                          <Megaphone className="h-3.5 w-3.5 text-cyan-600 dark:text-cyan-400" />
                           Teacher Announcements
                         </div>
                         <div className="space-y-2">
                           {sessionState.announcements.map((a) => (
                             <div
                               key={a.id}
-                              className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-xs"
+                              className="rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 text-xs dark:border-neutral-800 dark:bg-neutral-950"
                             >
-                              <div className="flex items-center justify-between text-[10px] text-slate-400">
-                                <span className="font-semibold text-cyan-300">{a.author}</span>
-                                <span>{new Date(a.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              <div className="flex items-center justify-between text-[10px] text-zinc-500 dark:text-neutral-400">
+                                <span className="font-semibold text-zinc-900 dark:text-white">{a.author}</span>
+                                <span>
+                                  {new Date(a.timestamp).toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
                               </div>
-                              <p className="mt-1 text-slate-200">{a.text}</p>
+                              <p className="mt-1 text-zinc-700 dark:text-neutral-200">{a.text}</p>
                             </div>
                           ))}
                         </div>
@@ -954,13 +979,15 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                   {/* SELF-LEARNING LAB CONTROLS */}
                   {role === 'self-learn' && (
                     <>
-                      <div className="rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5 space-y-3">
+                      <div className="space-y-3 rounded-2xl border border-zinc-200 bg-white p-3.5 dark:border-neutral-800 dark:bg-[#111111]">
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
-                            <Eye className="h-4 w-4 text-amber-400" />
+                            <Eye className="h-4 w-4 text-amber-500" />
                             <div>
-                              <div className="text-xs font-semibold text-white">Focus Spotlight</div>
-                              <div className="text-[10px] text-slate-400">
+                              <div className="text-xs font-semibold text-zinc-950 dark:text-white">
+                                Focus Spotlight
+                              </div>
+                              <div className="text-[10px] text-zinc-500 dark:text-neutral-400">
                                 Dim surrounding board when inspecting a part
                               </div>
                             </div>
@@ -974,8 +1001,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                             }
                             className={`rounded-full px-3 py-1 text-[11px] font-bold ${
                               activeDemoState.spotlightEnabled
-                                ? 'bg-amber-500 text-slate-950'
-                                : 'bg-slate-800 text-slate-300'
+                                ? 'bg-zinc-950 text-white dark:bg-white dark:text-black'
+                                : 'bg-zinc-200 text-zinc-700 dark:bg-neutral-800 dark:text-neutral-300'
                             }`}
                           >
                             {activeDemoState.spotlightEnabled ? 'ON' : 'OFF'}
@@ -983,8 +1010,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                         </div>
 
                         <div>
-                          <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                            <Zap className="h-3.5 w-3.5 text-emerald-400" />
+                          <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-neutral-200">
+                            <Zap className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                             Interactive Board Simulations
                           </div>
                           <div className="grid grid-cols-2 gap-1.5">
@@ -1002,8 +1029,8 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                                 onClick={() => onSelfLearnUpdate({ activeAnimation: anim })}
                                 className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium ${
                                   activeDemoState.activeAnimation === anim
-                                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                                    : 'border-slate-800 bg-slate-950/60 text-slate-300'
+                                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                                    : 'border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300'
                                 }`}
                               >
                                 <Play className="h-3 w-3" />
@@ -1014,18 +1041,17 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                         </div>
                       </div>
 
-                      {/* Self-Check Practice Quiz */}
                       {boardQuizzes.length > 0 && (
-                        <div className="rounded-2xl border border-amber-500/40 bg-amber-950/15 p-3.5 text-xs">
+                        <div className="rounded-2xl border border-zinc-200 bg-white p-3.5 text-xs dark:border-neutral-800 dark:bg-[#111111]">
                           <div className="mb-2 flex items-center justify-between">
-                            <span className="font-bold text-amber-300">Self-Check Quiz</span>
+                            <span className="font-bold text-zinc-950 dark:text-white">Self-Check Quiz</span>
                             <button
                               type="button"
                               onClick={() => {
                                 setSelfQuizIndex((i) => (i + 1) % boardQuizzes.length);
                                 setSelfQuizAnswer(null);
                               }}
-                              className="text-[11px] text-cyan-300 hover:underline"
+                              className="text-[11px] font-medium text-cyan-600 hover:underline dark:text-cyan-400"
                             >
                               Next Question →
                             </button>
@@ -1034,7 +1060,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                             const q = boardQuizzes[selfQuizIndex % boardQuizzes.length];
                             return (
                               <>
-                                <p className="mb-2 font-medium text-white">{q.question}</p>
+                                <p className="mb-2 font-medium text-zinc-900 dark:text-white">{q.question}</p>
                                 <div className="space-y-1.5">
                                   {q.options.map((opt, idx) => {
                                     const picked = selfQuizAnswer === idx;
@@ -1047,10 +1073,10 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                                         onClick={() => setSelfQuizAnswer(idx)}
                                         className={`w-full rounded-xl border px-3 py-2 text-left transition ${
                                           revealed && correct
-                                            ? 'border-emerald-400 bg-emerald-500/20 text-emerald-100'
+                                            ? 'border-emerald-500 bg-emerald-500/20 text-emerald-900 dark:text-emerald-100'
                                             : revealed && picked && !correct
-                                              ? 'border-rose-400 bg-rose-500/20 text-rose-100'
-                                              : 'border-slate-800 bg-slate-950/70 text-slate-200 hover:border-slate-600'
+                                              ? 'border-rose-500 bg-rose-500/20 text-rose-900 dark:text-rose-100'
+                                              : 'border-zinc-200 bg-zinc-50 text-zinc-800 hover:border-zinc-400 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-600'
                                         }`}
                                       >
                                         {opt}
@@ -1059,7 +1085,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                                   })}
                                 </div>
                                 {selfQuizAnswer !== null && (
-                                  <div className="mt-2 rounded-xl border border-emerald-500/30 bg-emerald-950/40 p-2 text-[11px] text-emerald-200">
+                                  <div className="mt-2 rounded-xl border border-emerald-500/30 bg-emerald-500/15 p-2 text-[11px] text-emerald-900 dark:text-emerald-200">
                                     {q.explanation}
                                   </div>
                                 )}

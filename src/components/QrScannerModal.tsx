@@ -91,17 +91,17 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({ onDetected, onCl
   }, [onDetected]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl dark:border-neutral-800 dark:bg-[#111111]">
+        <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-3 dark:border-neutral-800">
           <div className="flex items-center gap-2">
-            <QrCode className="h-5 w-5 text-cyan-400" />
-            <h3 className="text-sm font-bold text-white">Scan Classroom QR Code</h3>
+            <QrCode className="h-5 w-5 text-zinc-950 dark:text-white" />
+            <h3 className="text-sm font-bold text-zinc-950 dark:text-white">Scan Classroom QR Code</h3>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-950 dark:text-neutral-400 dark:hover:bg-neutral-800 dark:hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -109,24 +109,24 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({ onDetected, onCl
 
         <div className="p-4">
           {error ? (
-            <div className="flex flex-col items-center gap-3 rounded-xl border border-rose-500/30 bg-rose-950/30 p-6 text-center text-xs text-rose-200">
-              <CameraOff className="h-8 w-8 text-rose-400" />
+            <div className="flex flex-col items-center gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-6 text-center text-xs text-rose-700 dark:text-rose-200">
+              <CameraOff className="h-8 w-8 text-rose-500" />
               <p>{error}</p>
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg bg-slate-800 px-4 py-2 font-medium text-white hover:bg-slate-700"
+                className="rounded-lg bg-zinc-950 px-4 py-2 font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
               >
                 Enter Code Manually
               </button>
             </div>
           ) : (
-            <div className="relative overflow-hidden rounded-xl border border-slate-700 bg-black aspect-[4/3]">
+            <div className="relative aspect-[4/3] overflow-hidden rounded-xl border border-zinc-300 bg-black dark:border-neutral-800">
               <video ref={videoRef} playsInline muted className="h-full w-full object-cover" />
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div className="h-44 w-44 rounded-2xl border-2 border-cyan-400/80 shadow-[0_0_0_9999px_rgba(2,6,23,0.45)]" />
+                <div className="h-44 w-44 rounded-2xl border-2 border-white/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" />
               </div>
-              <div className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-slate-950/85 px-3 py-1 text-[11px] text-cyan-200">
+              <div className="absolute bottom-2 left-1/2 -translate-x-1/2 rounded-full bg-black/85 px-3 py-1 text-[11px] text-white">
                 Align QR code inside frame
               </div>
             </div>

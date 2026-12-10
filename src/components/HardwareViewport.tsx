@@ -39,10 +39,12 @@ import {
   detectTrackingCard,
   generateTrackingCardDataUrl,
 } from '../ar/trackingCard';
+import { ThemeMode } from '../lib/theme';
 
 interface HardwareViewportProps {
   demoState: DemoState;
   viewerMode: ViewerMode;
+  theme: ThemeMode;
   onViewerModeChange: (mode: ViewerMode) => void;
   interactive: boolean;
   isGuidedLocked?: boolean;
@@ -103,6 +105,7 @@ function applyDeviceOrientationToQuaternion(
 export const HardwareViewport: React.FC<HardwareViewportProps> = ({
   demoState,
   viewerMode,
+  theme,
   onViewerModeChange,
   interactive,
   isGuidedLocked = false,
@@ -528,8 +531,13 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     rimLight.position.set(-6, -4, -5);
     scene.add(rimLight);
 
-    const studioGrid = new THREE.GridHelper(18, 24, 0x1e3a5f, 0x0f1f38);
+    const studioGrid = new THREE.GridHelper(18, 24, 0x404040, 0x262626);
     studioGrid.position.y = -3.1;
+    const gridMats = Array.isArray(studioGrid.material) ? studioGrid.material : [studioGrid.material];
+    gridMats.forEach((m) => {
+      m.transparent = true;
+      m.opacity = 0.42;
+    });
     scene.add(studioGrid);
 
     // WebXR Desk Surface Reticle
@@ -1126,23 +1134,36 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     onDemoStateChange({ zoom: next });
   };
 
+  // Sync studio grid contrast when switching between Light & Dark Mode
+  useEffect(() => {
+    const grid = sceneObjectsRef.current?.studioGrid;
+    if (!grid) return;
+    const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
+    mats.forEach((m) => {
+      if (m instanceof THREE.LineBasicMaterial) {
+        m.color.setHex(theme === 'dark' ? 0x3f3f46 : 0xa1a1aa);
+        m.opacity = theme === 'dark' ? 0.42 : 0.5;
+      }
+    });
+  }, [theme]);
+
   return (
     <div ref={rootOverlayRef} className="flex h-full w-full flex-col gap-1.5">
-      {/* ISSUE 1 FIX: External Collapsible AR Bar OUTSIDE the Camera Viewport (Zero Overlap!) */}
+      {/* External Collapsible AR Bar OUTSIDE the Camera Viewport */}
       {viewerMode === 'ar' && (
-        <div className="shrink-0 rounded-xl border border-slate-800 bg-slate-900/95 px-3 py-1.5 text-xs backdrop-blur-md">
+        <div className="shrink-0 rounded-xl border border-zinc-200 bg-white px-3 py-1.5 text-xs shadow-xs dark:border-neutral-800 dark:bg-[#111111]">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0 flex items-center gap-2">
               {arStatus === 'requesting' && (
                 <>
-                  <Video className="h-3.5 w-3.5 shrink-0 text-amber-300 animate-pulse" />
-                  <span className="truncate text-amber-200">Requesting AR camera...</span>
+                  <Video className="h-3.5 w-3.5 shrink-0 text-amber-500 animate-pulse" />
+                  <span className="truncate text-amber-700 dark:text-amber-200">Requesting AR camera...</span>
                 </>
               )}
               {(arStatus === 'scanning' || arStatus === 'webxr-ready') && (
                 <>
-                  <ScanLine className="h-3.5 w-3.5 shrink-0 text-cyan-300 animate-pulse" />
-                  <span className="truncate text-cyan-200">
+                  <ScanLine className="h-3.5 w-3.5 shrink-0 text-cyan-600 dark:text-cyan-300 animate-pulse" />
+                  <span className="truncate text-zinc-700 dark:text-neutral-200">
                     {webXrActive
                       ? 'World AR active — point at desk or Tracking Card & tap Place'
                       : 'Point camera at Tracking Card on desk (or tap Place)'}
@@ -1151,8 +1172,8 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
               )}
               {(arStatus === 'card-locked' || arStatus === 'webxr-anchored') && (
                 <>
-                  <Crosshair className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                  <span className="truncate font-medium text-emerald-300">
+                  <Crosshair className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                  <span className="truncate font-medium text-emerald-700 dark:text-emerald-300">
                     {webXrActive
                       ? 'Anchored in World Space — walk around board freely'
                       : 'Tracking Card Locked (6-DoF World Anchor)'}
@@ -1161,16 +1182,16 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
               )}
               {arStatus === 'world-held' && (
                 <>
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                  <span className="truncate text-amber-200">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                  <span className="truncate text-amber-700 dark:text-amber-200">
                     Target out of view — holding world anchor{imuActive ? ' (IMU active)' : ''}
                   </span>
                 </>
               )}
               {arStatus === 'error' && (
                 <>
-                  <CameraOff className="h-3.5 w-3.5 shrink-0 text-rose-400" />
-                  <span className="truncate text-rose-200">{arErrorMessage}</span>
+                  <CameraOff className="h-3.5 w-3.5 shrink-0 text-rose-500" />
+                  <span className="truncate text-rose-700 dark:text-rose-200">{arErrorMessage}</span>
                 </>
               )}
             </div>
@@ -1179,7 +1200,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
               type="button"
               onClick={() => setArBarMinimized((v) => !v)}
               title={arBarMinimized ? 'Expand AR controls' : 'Minimize AR controls'}
-              className="flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700 hover:text-white"
+              className="flex shrink-0 items-center gap-1 rounded-lg bg-zinc-100 px-2 py-1 text-[11px] text-zinc-700 hover:bg-zinc-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700 dark:hover:text-white"
             >
               {arBarMinimized ? (
                 <>
@@ -1196,12 +1217,12 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
           </div>
 
           {!arBarMinimized && arStatus !== 'requesting' && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-slate-800 pt-1.5">
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-zinc-200 pt-1.5 dark:border-neutral-800">
               {arStatus === 'error' ? (
                 <button
                   type="button"
                   onClick={() => onViewerModeChange('3d')}
-                  className="rounded-lg bg-cyan-500 px-3 py-1 text-[11px] font-semibold text-slate-950 hover:bg-cyan-400"
+                  className="rounded-lg bg-zinc-950 px-3 py-1 text-[11px] font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
                 >
                   Switch to 3D Viewer
                 </button>
@@ -1210,21 +1231,21 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                   <button
                     type="button"
                     onClick={handlePlaceInWorld}
-                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25"
+                    className="rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-900 hover:bg-zinc-200 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700"
                   >
                     {webXrActive ? 'Place on Desk' : 'Place in World'}
                   </button>
                   <button
                     type="button"
                     onClick={handleRescanCard}
-                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25"
+                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-200"
                   >
                     Re-scan Card
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowCardModal(true)}
-                    className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
+                    className="flex items-center gap-1 rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-800 hover:bg-zinc-200 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
                   >
                     <QrCode className="h-3 w-3" />
                     Tracking Card
@@ -1233,7 +1254,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                     <button
                       type="button"
                       onClick={startWebXrAr}
-                      className="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-emerald-400"
+                      className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-black dark:hover:bg-emerald-400"
                     >
                       Start World AR (WebXR)
                     </button>
@@ -1242,7 +1263,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                     <button
                       type="button"
                       onClick={stopWebXrAr}
-                      className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-medium text-rose-200"
+                      className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-medium text-rose-700 dark:text-rose-200"
                     >
                       Exit WebXR
                     </button>
@@ -1255,13 +1276,15 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       )}
 
       {/* Main 3D / Camera Viewport Container */}
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border border-slate-800/80 bg-[#050912]">
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-100 dark:border-neutral-800 dark:bg-[#050505]">
         {viewerMode === '3d' && (
           <div
             className="pointer-events-none absolute inset-0"
             style={{
               background:
-                'radial-gradient(circle at 50% 42%, rgba(14, 165, 233, 0.14) 0%, rgba(15, 23, 42, 0.45) 48%, rgba(5, 9, 18, 0.96) 100%)',
+                theme === 'dark'
+                  ? 'radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.05) 0%, rgba(18, 18, 18, 0.7) 52%, #000000 100%)'
+                  : 'radial-gradient(circle at 50% 42%, #ffffff 0%, #f4f4f5 55%, #e4e4e7 100%)',
             }}
           />
         )}
@@ -1297,7 +1320,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         {/* Clean Top Overlay Row */}
         <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-20 flex flex-wrap items-center justify-between gap-2 sm:inset-x-3 sm:top-3">
           <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
-            <div className="flex items-center rounded-xl border border-slate-700/80 bg-slate-900/85 p-0.5 sm:p-1 backdrop-blur-md shadow-lg">
+            <div className="flex items-center rounded-xl border border-zinc-200 bg-white/90 p-0.5 sm:p-1 shadow-sm backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/85">
               <button
                 type="button"
                 onClick={() => {
@@ -1306,8 +1329,8 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                 }}
                 className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-semibold transition ${
                   viewerMode === '3d'
-                    ? 'bg-cyan-500 text-slate-950 shadow-sm'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    ? 'bg-zinc-950 text-white shadow-xs dark:bg-white dark:text-black'
+                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white'
                 }`}
               >
                 <Layers className="h-3.5 w-3.5" />
@@ -1318,8 +1341,8 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                 onClick={handleToggleArMode}
                 className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-semibold transition ${
                   viewerMode === 'ar'
-                    ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    ? 'bg-emerald-600 text-white shadow-xs dark:bg-emerald-500 dark:text-black'
+                    : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white'
                 }`}
               >
                 <Camera className="h-3.5 w-3.5" />
@@ -1328,14 +1351,14 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
             </div>
 
             {isGuidedLocked ? (
-              <div className="flex items-center gap-1 rounded-xl border border-cyan-500/40 bg-cyan-950/75 px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-medium text-cyan-200 backdrop-blur-md">
-                <Lock className="h-3 w-3 text-cyan-400" />
+              <div className="flex items-center gap-1 rounded-xl border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-medium text-cyan-800 backdrop-blur-md dark:bg-cyan-950/75 dark:text-cyan-200">
+                <Lock className="h-3 w-3 text-cyan-600 dark:text-cyan-400" />
                 <span className="hidden sm:inline">Following Teacher (Read-only)</span>
                 <span className="sm:hidden">Synced</span>
               </div>
             ) : (
-              <div className="hidden sm:flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md">
-                <Hand className="h-3.5 w-3.5 text-amber-400" />
+              <div className="hidden sm:flex items-center gap-1.5 rounded-xl border border-zinc-200 bg-white/90 px-3 py-1.5 text-xs font-medium text-zinc-700 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/85 dark:text-neutral-200">
+                <Hand className="h-3.5 w-3.5 text-amber-500" />
                 Interactive Controls Active
               </div>
             )}
@@ -1350,8 +1373,8 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                 onClick={() => applyViewPreset(preset)}
                 className={`rounded-lg border px-2 py-1 text-[11px] sm:px-2.5 sm:py-1.5 sm:text-xs font-medium capitalize transition backdrop-blur-md ${
                   demoState.viewPreset === preset
-                    ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
-                    : 'border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-slate-600 hover:text-white'
+                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                    : 'border-zinc-200 bg-white/90 text-zinc-700 hover:border-zinc-300 hover:text-zinc-950 dark:border-neutral-800 dark:bg-neutral-950/85 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:text-white'
                 } ${!interactive ? 'cursor-not-allowed opacity-50' : ''}`}
               >
                 {preset === 'perspective' ? '3D' : preset}
@@ -1367,11 +1390,13 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
           style={{ opacity: 0 }}
         >
           {selectedSpec && (
-            <div className="flex items-center gap-2 rounded-xl border border-cyan-400/70 bg-slate-950/90 px-2.5 py-1.5 shadow-[0_0_24px_rgba(34,211,238,0.35)] backdrop-blur-md">
-              <span className="h-2.5 w-2.5 rounded-full bg-cyan-400 animate-pulse" />
+            <div className="flex items-center gap-2 rounded-xl border border-zinc-300 bg-white/95 px-2.5 py-1.5 shadow-lg backdrop-blur-md dark:border-neutral-700 dark:bg-black/90">
+              <span className="h-2.5 w-2.5 rounded-full bg-cyan-500 animate-pulse" />
               <div>
-                <div className="text-xs font-bold text-white leading-tight">{selectedSpec.shortLabel}</div>
-                <div className="text-[10px] text-cyan-300 leading-tight max-w-[180px] truncate">
+                <div className="text-xs font-bold leading-tight text-zinc-950 dark:text-white">
+                  {selectedSpec.shortLabel}
+                </div>
+                <div className="max-w-[180px] truncate text-[10px] leading-tight text-zinc-600 dark:text-neutral-400">
                   {selectedSpec.primaryFunction}
                 </div>
               </div>
@@ -1381,25 +1406,25 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
 
         {/* Hover Tooltip */}
         {hoveredSpec && hoveredSpec.id !== demoState.selectedComponentId && (
-          <div className="pointer-events-none absolute bottom-16 left-1/2 z-20 hidden sm:block -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-1 text-xs text-slate-200 backdrop-blur-md">
-            <span className="font-semibold text-cyan-300">{hoveredSpec.shortLabel}</span>
-            <span className="mx-1.5 text-slate-500">•</span>
+          <div className="pointer-events-none absolute bottom-16 left-1/2 z-20 hidden -translate-x-1/2 rounded-lg border border-zinc-200 bg-white/95 px-3 py-1 text-xs text-zinc-800 shadow-md backdrop-blur-md dark:border-neutral-800 dark:bg-black/90 dark:text-neutral-200 sm:block">
+            <span className="font-semibold text-zinc-950 dark:text-white">{hoveredSpec.shortLabel}</span>
+            <span className="mx-1.5 text-zinc-400 dark:text-neutral-600">•</span>
             <span>{hoveredSpec.name}</span>
           </div>
         )}
 
         {/* Guided Mode Lock Toast */}
         {lockedNotice && isGuidedLocked && (
-          <div className="pointer-events-auto absolute left-1/2 top-14 z-30 flex w-[92%] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-slate-950/95 px-3.5 py-2 text-xs text-amber-200 shadow-2xl backdrop-blur-md">
+          <div className="pointer-events-auto absolute left-1/2 top-14 z-30 flex w-[92%] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-white/95 px-3.5 py-2 text-xs text-amber-800 shadow-2xl backdrop-blur-md dark:bg-neutral-950/95 dark:text-amber-200">
             <div className="flex items-center gap-2">
-              <Lock className="h-4 w-4 text-amber-400 shrink-0" />
+              <Lock className="h-4 w-4 shrink-0 text-amber-500" />
               <span>Guided Mode follows the teacher.</span>
             </div>
             {onSwitchToExplore && (
               <button
                 type="button"
                 onClick={onSwitchToExplore}
-                className="shrink-0 rounded-lg bg-amber-500 px-2.5 py-1 font-semibold text-slate-950 hover:bg-amber-400"
+                className="shrink-0 rounded-lg bg-amber-500 px-2.5 py-1 font-semibold text-black hover:bg-amber-400"
               >
                 Explore
               </button>
@@ -1409,8 +1434,8 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
 
         {/* Bottom Controls Bar */}
         <div className="pointer-events-auto absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center justify-between gap-2 sm:bottom-3 sm:left-3 sm:right-3">
-          <div className="hidden sm:flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-[11px] text-slate-400 backdrop-blur-md">
-            <Eye className="h-3.5 w-3.5 text-cyan-400" />
+          <div className="hidden items-center gap-2 rounded-xl border border-zinc-200 bg-white/90 px-3 py-1.5 text-[11px] text-zinc-600 backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/85 dark:text-neutral-400 sm:flex">
+            <Eye className="h-3.5 w-3.5 text-zinc-800 dark:text-neutral-200" />
             <span>
               {interactive
                 ? 'Drag to rotate • Scroll/pinch to zoom • Tap any pin or IC'
@@ -1418,17 +1443,17 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
             </span>
           </div>
 
-          <div className="ml-auto flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-950/85 p-1 backdrop-blur-md">
+          <div className="ml-auto flex items-center gap-1 rounded-xl border border-zinc-200 bg-white/90 p-1 shadow-xs backdrop-blur-md dark:border-neutral-800 dark:bg-neutral-950/90">
             <button
               type="button"
               disabled={!interactive}
               onClick={() => adjustZoom(-0.18)}
               title="Zoom Out"
-              className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"
+              className="rounded-lg p-1.5 text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-40 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white"
             >
               <ZoomOut className="h-4 w-4" />
             </button>
-            <span className="min-w-[40px] text-center font-mono text-xs text-slate-300">
+            <span className="min-w-[40px] text-center font-mono text-xs text-zinc-700 dark:text-neutral-300">
               {Math.round(demoState.zoom * 100)}%
             </span>
             <button
@@ -1436,17 +1461,17 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
               disabled={!interactive}
               onClick={() => adjustZoom(0.18)}
               title="Zoom In"
-              className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"
+              className="rounded-lg p-1.5 text-zinc-700 hover:bg-zinc-100 hover:text-zinc-950 disabled:opacity-40 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white"
             >
               <ZoomIn className="h-4 w-4" />
             </button>
-            <div className="mx-0.5 h-4 w-px bg-slate-700" />
+            <div className="mx-0.5 h-4 w-px bg-zinc-200 dark:bg-neutral-800" />
             <button
               type="button"
               disabled={!interactive}
               onClick={onResetView}
               title="Reset Model View"
-              className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+              className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-zinc-800 hover:bg-zinc-100 disabled:opacity-40 dark:text-neutral-200 dark:hover:bg-neutral-800"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Reset</span>
@@ -1457,27 +1482,29 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
 
       {/* Printable / Scannable AR Tracking Card Modal */}
       {showCardModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl rounded-2xl border border-slate-700 bg-slate-900 p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-xl rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xl dark:border-neutral-800 dark:bg-[#111111]">
             <div className="mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Sparkles className="h-5 w-5 text-emerald-400" />
-                <h3 className="text-base font-bold text-white">AR Reference Tracking Card</h3>
+                <Sparkles className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                <h3 className="text-base font-bold text-zinc-950 dark:text-white">
+                  AR Reference Tracking Card
+                </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowCardModal(false)}
-                className="rounded-lg bg-slate-800 px-3 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700"
+                className="rounded-lg bg-zinc-100 px-3 py-1 text-xs font-medium text-zinc-700 hover:bg-zinc-200 dark:bg-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-700"
               >
                 Close
               </button>
             </div>
-            <p className="mb-3 text-xs text-slate-300">
+            <p className="mb-3 text-xs text-zinc-600 dark:text-neutral-300">
               Place this card flat on your desk (printed or on another screen). Scan it to anchor the 3D board in physical world space, then move your phone around to inspect every angle.
             </p>
             {cardDataUrl && (
-              <div className="overflow-hidden rounded-xl border border-slate-700 bg-white p-2">
-                <img src={cardDataUrl} alt="CircuitSpace AR Tracking Card" className="w-full h-auto rounded" />
+              <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white p-2 dark:border-neutral-800">
+                <img src={cardDataUrl} alt="CircuitSpace AR Tracking Card" className="h-auto w-full rounded" />
               </div>
             )}
             <div className="mt-4 flex justify-end gap-2">
@@ -1485,7 +1512,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                 <a
                   href={cardDataUrl}
                   download="CircuitSpace-AR-Tracking-Card.png"
-                  className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                  className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-black dark:hover:bg-emerald-400"
                 >
                   Download PNG Card
                 </a>

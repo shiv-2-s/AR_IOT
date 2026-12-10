@@ -13,6 +13,7 @@ import {
 } from '@shared/types';
 import { getSocket } from './lib/socket';
 import { P2PStudentClient, P2PTeacherHost } from './lib/p2pClassroom';
+import { useTheme } from './lib/theme';
 import { LandingPortal } from './components/LandingPortal';
 import { ClassroomView } from './components/ClassroomView';
 
@@ -27,6 +28,7 @@ function getOrCreateTabStudentId(): string {
 }
 
 export const App: React.FC = () => {
+  const { theme, toggleTheme } = useTheme();
   const socket = useMemo(() => getSocket(), []);
   const studentId = useMemo(() => getOrCreateTabStudentId(), []);
 
@@ -646,6 +648,8 @@ export const App: React.FC = () => {
       <LandingPortal
         initialJoinCode={initialJoinCode}
         serverConnected={serverConnected}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         onCreateSession={handleCreateSession}
         onJoinSession={handleJoinSession}
         onStartSelfLearn={handleStartSelfLearn}
@@ -658,6 +662,8 @@ export const App: React.FC = () => {
   return (
     <ClassroomView
       role={role}
+      theme={theme}
+      onToggleTheme={toggleTheme}
       connectionStatus={connectionStatus}
       sessionState={sessionState}
       studentId={studentId}
