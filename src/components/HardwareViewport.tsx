@@ -531,12 +531,12 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     rimLight.position.set(-6, -4, -5);
     scene.add(rimLight);
 
-    const studioGrid = new THREE.GridHelper(18, 24, 0x404040, 0x262626);
+    const studioGrid = new THREE.GridHelper(18, 24, 0x1e3a5f, 0x0f1f38);
     studioGrid.position.y = -3.1;
     const gridMats = Array.isArray(studioGrid.material) ? studioGrid.material : [studioGrid.material];
     gridMats.forEach((m) => {
       m.transparent = true;
-      m.opacity = 0.42;
+      m.opacity = 0.72;
     });
     scene.add(studioGrid);
 
@@ -1134,15 +1134,20 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     onDemoStateChange({ zoom: next });
   };
 
-  // Sync studio grid contrast when switching between Light & Dark Mode
+  // Sync studio grid depth contrast when switching between Light & Dark Mode
   useEffect(() => {
     const grid = sceneObjectsRef.current?.studioGrid;
     if (!grid) return;
     const mats = Array.isArray(grid.material) ? grid.material : [grid.material];
-    mats.forEach((m) => {
+    mats.forEach((m, idx) => {
       if (m instanceof THREE.LineBasicMaterial) {
-        m.color.setHex(theme === 'dark' ? 0x3f3f46 : 0xa1a1aa);
-        m.opacity = theme === 'dark' ? 0.42 : 0.5;
+        if (theme === 'dark') {
+          m.color.setHex(idx === 0 ? 0x1e3a5f : 0x0f1f38);
+          m.opacity = 0.78;
+        } else {
+          m.color.setHex(idx === 0 ? 0x64748b : 0x94a3b8);
+          m.opacity = 0.45;
+        }
       }
     });
   }, [theme]);
@@ -1222,7 +1227,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                 <button
                   type="button"
                   onClick={() => onViewerModeChange('3d')}
-                  className="rounded-lg bg-zinc-950 px-3 py-1 text-[11px] font-semibold text-white hover:bg-zinc-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                  className="rounded-lg bg-cyan-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400"
                 >
                   Switch to 3D Viewer
                 </button>
@@ -1231,7 +1236,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                   <button
                     type="button"
                     onClick={handlePlaceInWorld}
-                    className="rounded-lg border border-zinc-300 bg-zinc-100 px-2.5 py-1 text-[11px] font-medium text-zinc-900 hover:bg-zinc-200 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-100 dark:hover:bg-neutral-700"
+                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-700 hover:bg-sky-500/25 dark:text-sky-200"
                   >
                     {webXrActive ? 'Place on Desk' : 'Place in World'}
                   </button>
@@ -1276,15 +1281,15 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       )}
 
       {/* Main 3D / Camera Viewport Container */}
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-100 dark:border-neutral-800 dark:bg-[#050505]">
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border border-zinc-200 bg-slate-200 dark:border-neutral-800 dark:bg-[#050912]">
         {viewerMode === '3d' && (
           <div
             className="pointer-events-none absolute inset-0"
             style={{
               background:
                 theme === 'dark'
-                  ? 'radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.05) 0%, rgba(18, 18, 18, 0.7) 52%, #000000 100%)'
-                  : 'radial-gradient(circle at 50% 42%, #ffffff 0%, #f4f4f5 55%, #e4e4e7 100%)',
+                  ? 'radial-gradient(circle at 50% 42%, rgba(14, 165, 233, 0.14) 0%, rgba(15, 23, 42, 0.45) 48%, rgba(5, 9, 18, 0.96) 100%)'
+                  : 'radial-gradient(circle at 50% 42%, #ffffff 0%, #e4e4e7 52%, #cbd5e1 100%)',
             }}
           />
         )}
@@ -1329,7 +1334,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                 }}
                 className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-semibold transition ${
                   viewerMode === '3d'
-                    ? 'bg-zinc-950 text-white shadow-xs dark:bg-white dark:text-black'
+                    ? 'bg-cyan-600 text-white shadow-xs dark:bg-cyan-500 dark:text-slate-950'
                     : 'text-zinc-600 hover:bg-zinc-100 hover:text-zinc-950 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white'
                 }`}
               >
@@ -1373,7 +1378,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
                 onClick={() => applyViewPreset(preset)}
                 className={`rounded-lg border px-2 py-1 text-[11px] sm:px-2.5 sm:py-1.5 sm:text-xs font-medium capitalize transition backdrop-blur-md ${
                   demoState.viewPreset === preset
-                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                    ? 'border-cyan-500/70 bg-cyan-500/20 text-cyan-800 dark:border-cyan-400/70 dark:text-cyan-200'
                     : 'border-zinc-200 bg-white/90 text-zinc-700 hover:border-zinc-300 hover:text-zinc-950 dark:border-neutral-800 dark:bg-neutral-950/85 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:text-white'
                 } ${!interactive ? 'cursor-not-allowed opacity-50' : ''}`}
               >

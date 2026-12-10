@@ -208,7 +208,7 @@ export const ComponentInspectorPanel: React.FC<ComponentInspectorPanelProps> = (
               onClick={() => setFilterTab(key)}
               className={`flex-1 rounded-lg border py-1 text-[11px] font-medium transition ${
                 filterTab === key
-                  ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                  ? 'border-cyan-500/60 bg-cyan-500/15 text-cyan-800 dark:border-cyan-400/60 dark:text-cyan-200'
                   : 'border-transparent bg-zinc-100 text-zinc-600 hover:text-zinc-950 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:text-white'
               }`}
             >
@@ -228,7 +228,7 @@ export const ComponentInspectorPanel: React.FC<ComponentInspectorPanelProps> = (
                 onClick={() => onSelectComponent(isSelected ? null : comp.id)}
                 className={`flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
                   isSelected
-                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                    ? 'border-cyan-500 bg-cyan-500/15 text-cyan-950 dark:border-cyan-400/80 dark:bg-cyan-500/15 dark:text-white'
                     : 'border-zinc-200/80 bg-zinc-50 text-zinc-800 hover:border-zinc-300 hover:bg-zinc-100 dark:border-neutral-800/80 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-700 dark:hover:bg-neutral-900'
                 } ${!interactive ? 'cursor-not-allowed opacity-75' : ''}`}
               >
@@ -242,13 +242,13 @@ export const ComponentInspectorPanel: React.FC<ComponentInspectorPanelProps> = (
                   </div>
                   <div
                     className={`truncate pl-3.5 text-[10px] ${
-                      isSelected ? 'text-zinc-300 dark:text-neutral-600' : 'text-zinc-500 dark:text-neutral-400'
+                      isSelected ? 'text-cyan-800 dark:text-cyan-200/80' : 'text-zinc-500 dark:text-neutral-400'
                     }`}
                   >
                     {comp.primaryFunction}
                   </div>
                 </div>
-                {isSelected && <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-400 dark:text-cyan-600" />}
+                {isSelected && <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-600 dark:text-cyan-400" />}
               </button>
             );
           })}

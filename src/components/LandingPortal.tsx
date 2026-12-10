@@ -115,7 +115,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
         {/* Top Navigation Header */}
         <header className="mb-8 flex flex-wrap items-center justify-between gap-4 border-b border-zinc-200 pb-6 dark:border-neutral-800">
           <div className="flex items-center gap-3.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-zinc-950 text-white shadow-sm dark:bg-white dark:text-black">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-500 to-emerald-500 text-white shadow-sm">
               <Cpu className="h-5 w-5" />
             </div>
             <div>
@@ -165,7 +165,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
             <div>
               <div className="mb-5 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-zinc-100 text-zinc-900 dark:bg-neutral-900 dark:text-white">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-600 dark:text-cyan-400">
                     <Presentation className="h-5 w-5" />
                   </div>
                   <div>
@@ -173,7 +173,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                     <p className="text-xs text-zinc-500 dark:text-neutral-400">Host & control live AR demo</p>
                   </div>
                 </div>
-                <span className="rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-600 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400">
+                <span className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-cyan-700 dark:text-cyan-300">
                   Host
                 </span>
               </div>
@@ -189,7 +189,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                     value={teacherName}
                     onChange={(e) => setTeacherName(e.target.value)}
                     placeholder="e.g., Prof. Sarah Chen"
-                    className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-zinc-950 focus:outline-none dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:placeholder:text-neutral-600 dark:focus:border-neutral-500"
+                    className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-sm text-zinc-950 placeholder:text-zinc-400 focus:border-cyan-500 focus:outline-none dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:placeholder:text-neutral-600 dark:focus:border-cyan-500"
                   />
                 </div>
 
@@ -205,7 +205,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                         onClick={() => setTeacherBoard(b.id)}
                         className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
                           teacherBoard === b.id
-                            ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                            ? 'border-cyan-500 bg-cyan-500/15 text-cyan-950 dark:border-cyan-400 dark:bg-cyan-500/15 dark:text-white'
                             : 'border-zinc-200 bg-zinc-50/80 text-zinc-800 hover:border-zinc-300 hover:bg-zinc-100 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-700 dark:hover:bg-neutral-900'
                         }`}
                       >
@@ -214,14 +214,22 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                           <div
                             className={`text-[11px] ${
                               teacherBoard === b.id
-                                ? 'text-zinc-300 dark:text-neutral-600'
+                                ? 'text-cyan-700 dark:text-cyan-200/80'
                                 : 'text-zinc-500 dark:text-neutral-400'
                             }`}
                           >
                             {b.subtitle}
                           </div>
                         </div>
-                        <span className="font-mono text-[10px] opacity-80">{b.clockSpeed}</span>
+                        <span
+                          className={`font-mono text-[10px] ${
+                            teacherBoard === b.id
+                              ? 'font-semibold text-cyan-700 dark:text-cyan-300'
+                              : 'text-zinc-500 dark:text-neutral-400'
+                          }`}
+                        >
+                          {b.clockSpeed}
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -235,14 +243,14 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                     type="text"
                     value={lessonTitle}
                     onChange={(e) => setLessonTitle(e.target.value)}
-                    className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs text-zinc-950 focus:border-zinc-950 focus:outline-none dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-neutral-500"
+                    className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-2 text-xs text-zinc-950 focus:border-cyan-500 focus:outline-none dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-cyan-500"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={busyAction !== null}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-950 px-4 py-3 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-cyan-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-cyan-500 disabled:opacity-50 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400"
                 >
                   {busyAction === 'create' ? 'Launching Classroom...' : 'Create & Host Session'}
                   <ArrowRight className="h-4 w-4" />
@@ -384,7 +392,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                     onClick={() => setSelfBoard(b.id)}
                     className={`flex w-full items-start justify-between rounded-xl border p-3 text-left transition ${
                       selfBoard === b.id
-                        ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                        ? 'border-amber-500 bg-amber-500/15 text-amber-950 dark:border-amber-400 dark:bg-amber-500/15 dark:text-white'
                         : 'border-zinc-200 bg-zinc-50/80 text-zinc-800 hover:border-zinc-300 hover:bg-zinc-100 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-700 dark:hover:bg-neutral-900'
                     }`}
                   >
@@ -393,7 +401,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                       <div
                         className={`mt-0.5 text-[11px] ${
                           selfBoard === b.id
-                            ? 'text-zinc-300 dark:text-neutral-600'
+                            ? 'text-amber-800 dark:text-amber-200/80'
                             : 'text-zinc-500 dark:text-neutral-400'
                         }`}
                       >
@@ -402,7 +410,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
                     </div>
                     <Sparkles
                       className={`h-4 w-4 shrink-0 ${
-                        selfBoard === b.id ? 'text-amber-400 dark:text-amber-600' : 'text-zinc-400 dark:text-neutral-600'
+                        selfBoard === b.id ? 'text-amber-600 dark:text-amber-400' : 'text-zinc-400 dark:text-neutral-600'
                       }`}
                     />
                   </button>
@@ -413,7 +421,7 @@ export const LandingPortal: React.FC<LandingPortalProps> = ({
             <button
               type="button"
               onClick={() => onStartSelfLearn(selfBoard)}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl border border-zinc-300 bg-zinc-100 px-4 py-3 text-sm font-semibold text-zinc-950 transition hover:bg-zinc-200 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white dark:hover:bg-neutral-800"
+              className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-3 text-sm font-semibold text-slate-950 transition hover:bg-amber-400"
             >
               Launch Self-Learning Lab
               <ArrowRight className="h-4 w-4" />

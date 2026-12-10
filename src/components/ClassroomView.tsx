@@ -225,7 +225,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
       {/* Top Classroom Header */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-white px-2.5 py-2 dark:border-neutral-800 dark:bg-[#0a0a0a] sm:px-5 sm:py-2.5">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-zinc-950 text-white dark:bg-white dark:text-black">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-cyan-500 to-emerald-500 text-white">
             <Cpu className="h-4.5 w-4.5" />
           </div>
           <div className="min-w-0">
@@ -234,7 +234,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                 {activeBoardSpec.name}
               </span>
               {role === 'teacher' && (
-                <span className="rounded-md bg-zinc-950 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white dark:bg-white dark:text-black">
+                <span className="rounded-md bg-cyan-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-cyan-700 dark:text-cyan-300">
                   Teacher Host
                 </span>
               )}
@@ -278,7 +278,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                   onClick={() => onStudentToggleMode('guided')}
                   className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
                     studentMode === 'guided'
-                      ? 'bg-zinc-950 text-white shadow-xs dark:bg-white dark:text-black'
+                      ? 'bg-cyan-600 text-white shadow-xs dark:bg-cyan-500 dark:text-slate-950'
                       : 'text-zinc-600 hover:text-zinc-950 dark:text-neutral-300 dark:hover:text-white'
                   }`}
                 >
@@ -373,7 +373,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                   }}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                     activeDemoState.boardId === b.id
-                      ? 'bg-zinc-950 text-white dark:bg-white dark:text-black'
+                      ? 'bg-amber-500 text-slate-950 shadow-xs'
                       : 'text-zinc-600 hover:text-zinc-950 dark:text-neutral-300 dark:hover:text-white'
                   }`}
                 >
@@ -498,7 +498,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
             <button
               type="button"
               onClick={() => setPanelOpen(true)}
-              className="shrink-0 rounded-xl bg-zinc-950 px-3 py-1.5 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+              className="shrink-0 rounded-xl bg-cyan-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400"
             >
               Open Panel
             </button>
@@ -514,7 +514,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                 onClick={() => setSideTab('inspector')}
                 className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold transition ${
                   sideTab === 'inspector'
-                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                    ? 'border-cyan-500/60 bg-cyan-500/15 text-cyan-800 dark:border-cyan-400/60 dark:text-cyan-200'
                     : 'border-transparent text-zinc-600 hover:text-zinc-950 dark:text-neutral-400 dark:hover:text-white'
                 }`}
               >
@@ -526,7 +526,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                 onClick={() => setSideTab('classroom')}
                 className={`relative flex flex-1 items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-semibold transition ${
                   sideTab === 'classroom'
-                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                    ? 'border-cyan-500/60 bg-cyan-500/15 text-cyan-800 dark:border-cyan-400/60 dark:text-cyan-200'
                     : 'border-transparent text-zinc-600 hover:text-zinc-950 dark:text-neutral-400 dark:hover:text-white'
                 }`}
               >
@@ -584,7 +584,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                               onClick={() => onTeacherChangeBoard(b.id)}
                               className={`rounded-xl border px-2 py-2 text-[11px] font-semibold transition ${
                                 activeDemoState.boardId === b.id
-                                  ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                                  ? 'border-cyan-500 bg-cyan-500/15 text-cyan-800 dark:border-cyan-400 dark:text-cyan-200'
                                   : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:text-zinc-950 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-400 dark:hover:text-white'
                               }`}
                             >
@@ -609,16 +609,16 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                           </div>
                           <button
                             type="button"
-                            onClick={() =>
-                              onTeacherUpdateDemo({
-                                spotlightEnabled: !activeDemoState.spotlightEnabled,
-                              })
-                            }
-                            className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
-                              activeDemoState.spotlightEnabled
-                                ? 'bg-zinc-950 text-white dark:bg-white dark:text-black'
-                                : 'bg-zinc-200 text-zinc-700 dark:bg-neutral-800 dark:text-neutral-300'
-                            }`}
+                              onClick={() =>
+                                onTeacherUpdateDemo({
+                                  spotlightEnabled: !activeDemoState.spotlightEnabled,
+                                })
+                              }
+                              className={`rounded-full px-3 py-1 text-[11px] font-bold transition ${
+                                activeDemoState.spotlightEnabled
+                                  ? 'bg-cyan-600 text-white dark:bg-cyan-500 dark:text-slate-950'
+                                  : 'bg-zinc-200 text-zinc-700 dark:bg-neutral-800 dark:text-neutral-300'
+                              }`}
                           >
                             {activeDemoState.spotlightEnabled ? 'ON' : 'OFF'}
                           </button>
@@ -718,7 +718,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                           />
                           <button
                             type="submit"
-                            className="rounded-xl bg-zinc-950 px-3 py-2 text-white hover:bg-zinc-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                            className="rounded-xl bg-cyan-600 px-3 py-2 text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400"
                           >
                             <Send className="h-3.5 w-3.5" />
                           </button>
@@ -895,7 +895,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onStudentToggleMode('guided')}
-                            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-zinc-950 py-2 font-bold text-white hover:bg-zinc-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                            className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-cyan-600 py-2 font-bold text-white hover:bg-cyan-500 dark:bg-cyan-500 dark:text-slate-950 dark:hover:bg-cyan-400"
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
                             Return to Teacher Demo
@@ -930,7 +930,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                                       : isWrongPicked
                                         ? 'border-rose-500 bg-rose-500/20 text-rose-900 dark:text-rose-100'
                                         : picked
-                                          ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                                          ? 'border-cyan-500 bg-cyan-500/20 text-cyan-900 dark:border-cyan-400 dark:text-cyan-100'
                                           : 'border-zinc-200 bg-white text-zinc-800 hover:border-zinc-400 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-600'
                                   }`}
                                 >
@@ -1001,7 +1001,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                             }
                             className={`rounded-full px-3 py-1 text-[11px] font-bold ${
                               activeDemoState.spotlightEnabled
-                                ? 'bg-zinc-950 text-white dark:bg-white dark:text-black'
+                                ? 'bg-amber-500 text-slate-950'
                                 : 'bg-zinc-200 text-zinc-700 dark:bg-neutral-800 dark:text-neutral-300'
                             }`}
                           >
@@ -1029,7 +1029,7 @@ export const ClassroomView: React.FC<ClassroomViewProps> = ({
                                 onClick={() => onSelfLearnUpdate({ activeAnimation: anim })}
                                 className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-medium ${
                                   activeDemoState.activeAnimation === anim
-                                    ? 'border-zinc-950 bg-zinc-950 text-white dark:border-white dark:bg-white dark:text-black'
+                                    ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:border-amber-400 dark:text-amber-200'
                                     : 'border-zinc-200 bg-zinc-50 text-zinc-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300'
                                 }`}
                               >

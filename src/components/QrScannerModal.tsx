@@ -115,7 +115,7 @@ export const QrScannerModal: React.FC<QrScannerModalProps> = ({ onDetected, onCl
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-lg bg-zinc-950 px-4 py-2 font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-black dark:hover:bg-neutral-200"
+                className="rounded-lg bg-emerald-600 px-4 py-2 font-medium text-white hover:bg-emerald-500 dark:bg-emerald-500 dark:text-slate-950 dark:hover:bg-emerald-400"
               >
                 Enter Code Manually
               </button>
