@@ -1,14 +1,16 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
+  AlertTriangle,
   Camera,
   CameraOff,
+  ChevronDown,
+  ChevronUp,
   Crosshair,
   Eye,
   Hand,
   Layers,
   Lock,
-  Move,
   QrCode,
   RotateCcw,
   ScanLine,
@@ -50,27 +52,53 @@ interface HardwareViewportProps {
   onSwitchToExplore?: () => void;
 }
 
-type ArStatus = 'inactive' | 'requesting' | 'scanning' | 'card-locked' | 'manual-placed' | 'error';
+type ArStatus =
+  | 'inactive'
+  | 'requesting'
+  | 'scanning'
+  | 'card-locked'
+  | 'world-held'
+  | 'webxr-ready'
+  | 'webxr-anchored'
+  | 'error';
 
-interface LocalArPlacement {
-  x: number;
-  y: number;
-  z: number;
-  roll: number;
-  tiltX: number;
-  tiltY: number;
-  scaleMult: number;
+interface XRImageTrackingResultLike {
+  index: number;
+  trackingState: 'tracked' | 'emulated';
+  measuredWidthInMeters: number;
+  imageSpace: XRSpace;
 }
 
-const DEFAULT_AR_PLACEMENT: LocalArPlacement = {
-  x: 0,
-  y: -0.2,
-  z: 0,
-  roll: 0,
-  tiltX: 0,
-  tiltY: 0,
-  scaleMult: 0.72,
-};
+interface XRFrameWithExtras extends XRFrame {
+  getImageTrackingResults?: () => XRImageTrackingResultLike[];
+}
+
+const AR_CARD_WORLD_WIDTH_METERS = 0.14;
+const AR_WEBXR_BOARD_SCALE = 0.028; // ~19cm wide board on desk
+
+/**
+ * Converts DeviceOrientationEvent (alpha, beta, gamma) + screen orientation into Three.js camera world quaternion.
+ */
+function applyDeviceOrientationToQuaternion(
+  alphaDeg: number,
+  betaDeg: number,
+  gammaDeg: number,
+  screenAngleDeg: number,
+  targetQuat: THREE.Quaternion,
+): void {
+  const alpha = THREE.MathUtils.degToRad(alphaDeg);
+  const beta = THREE.MathUtils.degToRad(betaDeg);
+  const gamma = THREE.MathUtils.degToRad(gammaDeg);
+  const orient = THREE.MathUtils.degToRad(screenAngleDeg);
+
+  const euler = new THREE.Euler(beta, alpha, -gamma, 'YXZ');
+  const q1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+  const q0 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -orient);
+
+  targetQuat.setFromEuler(euler);
+  targetQuat.multiply(q1);
+  targetQuat.multiply(q0);
+}
 
 export const HardwareViewport: React.FC<HardwareViewportProps> = ({
   demoState,
@@ -83,12 +111,13 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
   onResetView,
   onSwitchToExplore,
 }) => {
+  const rootOverlayRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const workCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const floatingLabelRef = useRef<HTMLDivElement>(null);
 
-  // Refs synced to animation loop to avoid tearing down Three.js on state updates
+  // Refs synced to animation loop
   const demoStateRef = useRef<DemoState>(demoState);
   demoStateRef.current = demoState;
   const viewerModeRef = useRef<ViewerMode>(viewerMode);
@@ -107,18 +136,39 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
   const [lockedNotice, setLockedNotice] = useState(false);
   const [arStatus, setArStatus] = useState<ArStatus>('inactive');
   const [arErrorMessage, setArErrorMessage] = useState<string | null>(null);
-  const [arManualLock, setArManualLock] = useState(false);
-  const arManualLockRef = useRef(false);
-  arManualLockRef.current = arManualLock;
+  const [arBarMinimized, setArBarMinimized] = useState(false);
+  const [webXrSupported, setWebXrSupported] = useState(false);
+  const [webXrActive, setWebXrActive] = useState(false);
+  const [imuActive, setImuActive] = useState(false);
 
   const [showCardModal, setShowCardModal] = useState(false);
   const [cardDetectCorners, setCardDetectCorners] = useState<CardDetectionResult['corners']>();
 
-  // Independent local AR placement (never overwritten by teacher sync or Guided/Explore toggle!)
-  const localArRef = useRef<LocalArPlacement>({ ...DEFAULT_AR_PLACEMENT });
-  const targetArRef = useRef<LocalArPlacement>({ ...DEFAULT_AR_PLACEMENT });
-  const arStatusRef = useRef<ArStatus>('inactive');
-  arStatusRef.current = arStatus;
+  // World-space AR anchor state (strictly decoupled from camera transform!)
+  const worldAnchorStateRef = useRef<{
+    hasAnchor: boolean;
+    targetPos: THREE.Vector3;
+    targetQuat: THREE.Quaternion;
+    manualMode: boolean;
+    lastCardSeenAt: number;
+  }>({
+    hasAnchor: false,
+    targetPos: new THREE.Vector3(0, -0.5, -8.5),
+    targetQuat: new THREE.Quaternion(),
+    manualMode: false,
+    lastCardSeenAt: 0,
+  });
+
+  // IMU world camera orientation for non-WebXR fallback
+  const imuQuatRef = useRef<THREE.Quaternion>(new THREE.Quaternion());
+  const imuActiveRef = useRef<boolean>(false);
+  imuActiveRef.current = imuActive;
+
+  // WebXR session & hit-test refs
+  const xrSessionRef = useRef<XRSession | null>(null);
+  const xrHitTestSourceRef = useRef<XRHitTestSource | null>(null);
+  const xrRefSpaceRef = useRef<XRReferenceSpace | null>(null);
+  const xrLatestHitPoseRef = useRef<{ pos: THREE.Vector3; quat: THREE.Quaternion } | null>(null);
 
   const cardDataUrl = useMemo(() => {
     if (typeof document === 'undefined') return '';
@@ -136,15 +186,78 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     return boardSpec.components.find((c) => c.id === hoveredId) || null;
   }, [boardSpec, hoveredId]);
 
-  // Camera stream lifecycle for AR Mode
+  // Detect WebXR immersive-ar availability on mount
+  useEffect(() => {
+    const xrNav = (navigator as Navigator & { xr?: XRSystem }).xr;
+    if (!xrNav) {
+      setWebXrSupported(false);
+      return;
+    }
+    xrNav
+      .isSessionSupported('immersive-ar')
+      .then((supported) => setWebXrSupported(Boolean(supported)))
+      .catch(() => setWebXrSupported(false));
+  }, []);
+
+  // DeviceOrientation IMU listener when in non-WebXR AR mode
+  useEffect(() => {
+    if (viewerMode !== 'ar' || webXrActive) {
+      setImuActive(false);
+      return;
+    }
+
+    const onOrientation = (e: DeviceOrientationEvent) => {
+      if (e.alpha === null || e.beta === null || e.gamma === null) return;
+      const screenAngle =
+        typeof window.screen?.orientation?.angle === 'number'
+          ? window.screen.orientation.angle
+          : ((window as Window & { orientation?: number }).orientation ?? 0);
+
+      applyDeviceOrientationToQuaternion(e.alpha, e.beta, e.gamma, screenAngle, imuQuatRef.current);
+      if (!imuActiveRef.current) {
+        setImuActive(true);
+      }
+    };
+
+    window.addEventListener('deviceorientation', onOrientation, true);
+    return () => {
+      window.removeEventListener('deviceorientation', onOrientation, true);
+    };
+  }, [viewerMode, webXrActive]);
+
+  const requestImuPermissionIfNeeded = useCallback(async () => {
+    const DOE = DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    };
+    if (typeof DOE?.requestPermission === 'function') {
+      try {
+        await DOE.requestPermission();
+      } catch {
+        // Ignore if declined
+      }
+    }
+  }, []);
+
+  // End WebXR session if switching back to 3D mode
+  useEffect(() => {
+    if (viewerMode !== 'ar' && xrSessionRef.current) {
+      xrSessionRef.current.end().catch(() => {});
+    }
+  }, [viewerMode]);
+
+  // Camera stream lifecycle for non-WebXR AR mode
   useEffect(() => {
     let stream: MediaStream | null = null;
     let cancelled = false;
 
-    if (viewerMode !== 'ar') {
-      setArStatus('inactive');
-      setArErrorMessage(null);
-      setCardDetectCorners(undefined);
+    if (viewerMode !== 'ar' || webXrActive) {
+      if (viewerMode !== 'ar') {
+        setArStatus('inactive');
+        setArErrorMessage(null);
+        setCardDetectCorners(undefined);
+        worldAnchorStateRef.current.hasAnchor = false;
+        worldAnchorStateRef.current.manualMode = false;
+      }
       return;
     }
 
@@ -152,7 +265,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         setArStatus('error');
         setArErrorMessage(
-          'Browser camera API is unavailable in this context (requires HTTPS or localhost). Switch to 3D Viewer.',
+          'Camera API unavailable (requires HTTPS or localhost). Switch to 3D Viewer Mode.',
         );
         return;
       }
@@ -180,13 +293,13 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
           await videoRef.current.play();
         }
 
-        setArStatus(arManualLockRef.current ? 'manual-placed' : 'scanning');
+        setArStatus(worldAnchorStateRef.current.hasAnchor ? 'world-held' : 'scanning');
       } catch (err) {
         if (cancelled) return;
-        const msg = err instanceof Error ? err.message : 'Camera permission denied or no camera found.';
+        const msg = err instanceof Error ? err.message : 'Camera permission denied.';
         setArStatus('error');
         setArErrorMessage(
-          `Camera unavailable (${msg}). Grant camera permission or switch to Digital 3D Viewer Mode.`,
+          `Camera unavailable (${msg}). Grant permission or switch to 3D Viewer.`,
         );
       }
     }
@@ -199,66 +312,182 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         stream.getTracks().forEach((t) => t.stop());
       }
     };
-  }, [viewerMode]);
+  }, [viewerMode, webXrActive]);
 
-  // Tracking Card scanner loop in AR Mode
-  useEffect(() => {
-    if (viewerMode !== 'ar') return;
-    if (!workCanvasRef.current) {
-      workCanvasRef.current = document.createElement('canvas');
-    }
-
-    let timer: number | undefined;
-    let lostFrames = 0;
-
-    const tick = () => {
-      const video = videoRef.current;
-      const workCanvas = workCanvasRef.current;
-      if (video && workCanvas && video.readyState >= 2 && !arManualLockRef.current) {
-        const res = detectTrackingCard(video, workCanvas);
-        if (res.detected) {
-          lostFrames = 0;
-          setArStatus('card-locked');
-          setCardDetectCorners(res.corners);
-          targetArRef.current = {
-            x: res.normX * 3.8,
-            y: res.normY * 2.4,
-            z: Math.max(-4.5, Math.min(2.0, (res.normSize - 0.32) * 8.0)),
-            roll: -res.rollRad * 0.45,
-            tiltX: res.tiltX * 0.55,
-            tiltY: res.tiltY * 0.55,
-            scaleMult: Math.max(0.42, Math.min(1.35, res.normSize * 2.4)),
-          };
-        } else {
-          lostFrames++;
-          if (lostFrames > 18 && arStatusRef.current === 'card-locked') {
-            setArStatus('scanning');
-            setCardDetectCorners(undefined);
-          }
-        }
-      }
-      timer = window.setTimeout(tick, 75);
-    };
-
-    timer = window.setTimeout(tick, 200);
-    return () => {
-      if (timer) window.clearTimeout(timer);
-    };
-  }, [viewerMode]);
-
-  // Main Three.js Scene & Board Lifecycle
+  // Main Three.js Scene + WebXR + World-Space AR Loop
   const sceneObjectsRef = useRef<{
     scene: THREE.Scene;
     camera: THREE.PerspectiveCamera;
     renderer: THREE.WebGLRenderer;
-    arAnchorGroup: THREE.Group;
+    worldAnchorGroup: THREE.Group;
     boardPivot: THREE.Group;
     studioGrid: THREE.GridHelper;
+    reticleMesh: THREE.Mesh;
     built: BuiltBoardScene | null;
     currentBoardId: BoardId | null;
     selectionRing: THREE.Mesh;
   } | null>(null);
 
+  // Tracking Card 6-DoF Homography scanner loop (transforms marker pose into WORLD SPACE!)
+  useEffect(() => {
+    if (viewerMode !== 'ar' || webXrActive) return;
+    if (!workCanvasRef.current) {
+      workCanvasRef.current = document.createElement('canvas');
+    }
+
+    let timer: number | undefined;
+    const tempMatrix = new THREE.Matrix4();
+
+    const tick = () => {
+      const video = videoRef.current;
+      const workCanvas = workCanvasRef.current;
+      const obj = sceneObjectsRef.current;
+      const container = containerRef.current;
+
+      if (
+        video &&
+        workCanvas &&
+        obj &&
+        container &&
+        video.readyState >= 2 &&
+        !worldAnchorStateRef.current.manualMode
+      ) {
+        const aspect = Math.max(0.4, container.clientWidth / Math.max(1, container.clientHeight));
+        const res = detectTrackingCard(video, workCanvas, aspect, obj.camera.fov);
+
+        if (res.detected && res.positionInCamera && res.quaternionInCamera) {
+          setCardDetectCorners(res.corners);
+
+          // Convert card pose from CAMERA space -> fixed WORLD space using camera.matrixWorld!
+          obj.camera.updateMatrixWorld();
+          tempMatrix.compose(
+            res.positionInCamera,
+            res.quaternionInCamera,
+            new THREE.Vector3(1, 1, 1),
+          );
+          const worldMat = obj.camera.matrixWorld.clone().multiply(tempMatrix);
+          const worldPos = new THREE.Vector3();
+          const worldQuat = new THREE.Quaternion();
+          const worldScale = new THREE.Vector3();
+          worldMat.decompose(worldPos, worldQuat, worldScale);
+
+          const anchor = worldAnchorStateRef.current;
+          if (!anchor.hasAnchor) {
+            // Initial instantiation: snap directly to world pose
+            anchor.hasAnchor = true;
+            anchor.targetPos.copy(worldPos);
+            anchor.targetQuat.copy(worldQuat);
+            obj.worldAnchorGroup.position.copy(worldPos);
+            obj.worldAnchorGroup.quaternion.copy(worldQuat);
+          } else {
+            // Relocalize existing world anchor smoothly
+            anchor.targetPos.copy(worldPos);
+            anchor.targetQuat.copy(worldQuat);
+          }
+          anchor.lastCardSeenAt = performance.now();
+          setArStatus('card-locked');
+        } else {
+          // Card left view: DO NOT move worldAnchorGroup — preserve last valid world pose!
+          setCardDetectCorners(undefined);
+          if (worldAnchorStateRef.current.hasAnchor) {
+            if (performance.now() - worldAnchorStateRef.current.lastCardSeenAt > 450) {
+              setArStatus('world-held');
+            }
+          } else {
+            setArStatus('scanning');
+          }
+        }
+      }
+
+      timer = window.setTimeout(tick, 65);
+    };
+
+    timer = window.setTimeout(tick, 180);
+    return () => {
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [viewerMode, webXrActive]);
+
+  // Launch WebXR immersive-ar session (called on user gesture!)
+  const startWebXrAr = useCallback(async () => {
+    const obj = sceneObjectsRef.current;
+    const xrNav = (navigator as Navigator & { xr?: XRSystem }).xr;
+    if (!obj || !xrNav) return;
+
+    try {
+      setArStatus('requesting');
+      setArErrorMessage(null);
+
+      // Prepare optional Tracking Card ImageBitmap for WebXR tracked-images
+      let trackedImagesOpt: Array<{ image: ImageBitmap; widthInMeters: number }> | undefined;
+      if (cardDataUrl) {
+        try {
+          const resp = await fetch(cardDataUrl);
+          const blob = await resp.blob();
+          const bmp = await createImageBitmap(blob);
+          trackedImagesOpt = [{ image: bmp, widthInMeters: AR_CARD_WORLD_WIDTH_METERS }];
+        } catch {
+          trackedImagesOpt = undefined;
+        }
+      }
+
+      const sessionInit: XRSessionInit & { trackedImages?: unknown } = {
+        optionalFeatures: ['local-floor', 'hit-test', 'dom-overlay', 'tracked-images'],
+        domOverlay: rootOverlayRef.current ? { root: rootOverlayRef.current } : undefined,
+        ...(trackedImagesOpt ? { trackedImages: trackedImagesOpt } : {}),
+      };
+
+      const session = await xrNav.requestSession('immersive-ar', sessionInit);
+      xrSessionRef.current = session;
+      setWebXrActive(true);
+      onViewerModeChange('ar');
+
+      obj.renderer.xr.enabled = true;
+      obj.renderer.xr.setReferenceSpaceType('local');
+      await obj.renderer.xr.setSession(session);
+
+      const refSpace = await session.requestReferenceSpace('local');
+      xrRefSpaceRef.current = refSpace;
+
+      try {
+        const viewerSpace = await session.requestReferenceSpace('viewer');
+        if (session.requestHitTestSource) {
+          xrHitTestSourceRef.current =
+            (await session.requestHitTestSource({ space: viewerSpace })) || null;
+        }
+      } catch {
+        xrHitTestSourceRef.current = null;
+      }
+
+      // Reset world anchor so user can place on desk or scan card cleanly
+      worldAnchorStateRef.current.hasAnchor = false;
+      worldAnchorStateRef.current.manualMode = false;
+      setArStatus('webxr-ready');
+
+      session.addEventListener('end', () => {
+        xrSessionRef.current = null;
+        xrHitTestSourceRef.current = null;
+        xrRefSpaceRef.current = null;
+        xrLatestHitPoseRef.current = null;
+        obj.renderer.xr.enabled = false;
+        setWebXrActive(false);
+        setArStatus('scanning');
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'WebXR AR could not start.';
+      setWebXrActive(false);
+      onViewerModeChange('ar');
+      setArErrorMessage(`World AR fallback active (${msg}). Point at Tracking Card or tap Place.`);
+    }
+  }, [cardDataUrl, onViewerModeChange]);
+
+  const stopWebXrAr = useCallback(() => {
+    if (xrSessionRef.current) {
+      xrSessionRef.current.end().catch(() => {});
+    }
+  }, []);
+
+  // Main Three.js Setup & Render Loop
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -266,8 +495,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     const scene = new THREE.Scene();
     const initialW = Math.max(1, container.clientWidth);
     const initialH = Math.max(1, container.clientHeight);
-    const camera = new THREE.PerspectiveCamera(42, initialW / initialH, 0.1, 100);
-    // Adjust camera distance slightly further back on narrow portrait mobile screens so the full board fits!
+    const camera = new THREE.PerspectiveCamera(42, initialW / initialH, 0.02, 100);
     camera.position.set(0, 0, initialW < 640 ? 13.0 : 10.5);
 
     const renderer = new THREE.WebGLRenderer({
@@ -285,8 +513,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
-    // Lighting rig
-    const ambient = new THREE.AmbientLight(0xdbeafe, 0.9);
+    const ambient = new THREE.AmbientLight(0xdbeafe, 0.95);
     scene.add(ambient);
 
     const hemi = new THREE.HemisphereLight(0xf0f9ff, 0x0f172a, 0.85);
@@ -305,13 +532,25 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     studioGrid.position.y = -3.1;
     scene.add(studioGrid);
 
-    const arAnchorGroup = new THREE.Group();
-    scene.add(arAnchorGroup);
+    // WebXR Desk Surface Reticle
+    const reticleGeo = new THREE.RingGeometry(0.055, 0.075, 32).rotateX(-Math.PI / 2);
+    const reticleMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.85,
+    });
+    const reticleMesh = new THREE.Mesh(reticleGeo, reticleMat);
+    reticleMesh.visible = false;
+    scene.add(reticleMesh);
+
+    // World-Space Anchor Group (NEVER parented to camera!)
+    const worldAnchorGroup = new THREE.Group();
+    scene.add(worldAnchorGroup);
 
     const boardPivot = new THREE.Group();
-    // YXZ order makes horizontal yaw + vertical pitch feel natural without gimbal roll
     boardPivot.rotation.order = 'YXZ';
-    arAnchorGroup.add(boardPivot);
+    worldAnchorGroup.add(boardPivot);
 
     const ringGeo = new THREE.RingGeometry(0.18, 0.25, 28);
     const ringMat = new THREE.MeshBasicMaterial({
@@ -329,31 +568,28 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       scene,
       camera,
       renderer,
-      arAnchorGroup,
+      worldAnchorGroup,
       boardPivot,
       studioGrid,
+      reticleMesh,
       built: null,
       currentBoardId: null,
       selectionRing,
     };
 
-    // Smooth interactive physics state
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     const activePointers = new Map<number, { x: number; y: number }>();
 
     let isDragging = false;
-    let isMovingAr = false;
     let dragDistance = 0;
     let lastX = 0;
     let lastY = 0;
     let lastPinchDist = 0;
-    let lastPinchCenter = { x: 0, y: 0 };
     let lastSyncEmit = 0;
     let lastLocalControlAt = 0;
     let lastPropUpdatedAt = demoStateRef.current.updatedAt;
 
-    // Smooth target & visual rotation + inertial velocities
     const visualRot = { ...demoStateRef.current.rotation };
     const targetRot = { ...demoStateRef.current.rotation };
     let velX = 0;
@@ -367,11 +603,19 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     };
 
+    const getActiveCamera = () => {
+      if (renderer.xr.isPresenting) {
+        const xrCam = renderer.xr.getCamera();
+        return xrCam.cameras?.[0] ?? camera;
+      }
+      return camera;
+    };
+
     const pickComponentAt = (clientX: number, clientY: number): string | null => {
       const obj = sceneObjectsRef.current;
       if (!obj?.built) return null;
       getPointerCoords(clientX, clientY);
-      raycaster.setFromCamera(pointerNdc, camera);
+      raycaster.setFromCamera(pointerNdc, getActiveCamera());
       const hits = raycaster.intersectObjects(obj.built.interactiveMeshes, false);
       if (hits.length > 0) {
         return (hits[0].object.userData.componentId as string) || null;
@@ -390,8 +634,6 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       const [p1, p2] = vals;
       return {
         dist: Math.hypot(p2.x - p1.x, p2.y - p1.y),
-        cx: (p1.x + p2.x) / 2,
-        cy: (p1.y + p2.y) / 2,
       };
     };
 
@@ -402,13 +644,9 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       } catch {}
 
       if (activePointers.size === 2) {
-        // Transition cleanly into 2-finger pinch-to-zoom (or AR reposition)
         isDragging = false;
         const pinch = getTwoPointers();
-        if (pinch) {
-          lastPinchDist = pinch.dist;
-          lastPinchCenter = { x: pinch.cx, y: pinch.cy };
-        }
+        if (pinch) lastPinchDist = pinch.dist;
         return;
       }
 
@@ -417,14 +655,6 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       dragDistance = 0;
       velX = 0;
       velY = 0;
-
-      if (viewerModeRef.current === 'ar' && (e.shiftKey || e.button === 2)) {
-        isMovingAr = true;
-        setArManualLock(true);
-        setArStatus('manual-placed');
-        return;
-      }
-
       isDragging = true;
     };
 
@@ -433,7 +663,6 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       }
 
-      // 2-finger pinch zoom (and 2-finger pan in AR mode)
       if (activePointers.size === 2) {
         const pinch = getTwoPointers();
         if (pinch && lastPinchDist > 0) {
@@ -448,20 +677,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
           } else if (Math.abs(distDelta) > 6) {
             showLockedFeedback();
           }
-
-          if (viewerModeRef.current === 'ar') {
-            const cdx = pinch.cx - lastPinchCenter.x;
-            const cdy = pinch.cy - lastPinchCenter.y;
-            if (Math.hypot(cdx, cdy) > 1.5) {
-              setArManualLock(true);
-              setArStatus('manual-placed');
-              targetArRef.current.x = Math.max(-4, Math.min(4, targetArRef.current.x + cdx * 0.01));
-              targetArRef.current.y = Math.max(-2.8, Math.min(2.8, targetArRef.current.y - cdy * 0.01));
-            }
-          }
-
           lastPinchDist = pinch.dist;
-          lastPinchCenter = { x: pinch.cx, y: pinch.cy };
         }
         return;
       }
@@ -470,13 +686,6 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       const dy = e.clientY - lastY;
       lastX = e.clientX;
       lastY = e.clientY;
-
-      if (isMovingAr) {
-        dragDistance += Math.hypot(dx, dy);
-        targetArRef.current.x = Math.max(-4, Math.min(4, targetArRef.current.x + dx * 0.012));
-        targetArRef.current.y = Math.max(-2.8, Math.min(2.8, targetArRef.current.y - dy * 0.012));
-        return;
-      }
 
       if (isDragging) {
         dragDistance += Math.hypot(dx, dy);
@@ -489,7 +698,6 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         const stepX = dy * 0.0075;
         targetRot.y += stepY;
         targetRot.x = Math.max(-Math.PI, Math.min(Math.PI, targetRot.x + stepX));
-        // Blend velocity for silky momentum release
         velY = velY * 0.45 + stepY * 0.55;
         velX = velX * 0.45 + stepX * 0.55;
 
@@ -505,12 +713,9 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         return;
       }
 
-      // Hover raycast (mouse only)
       if (e.pointerType === 'mouse') {
         const hitId = pickComponentAt(e.clientX, e.clientY);
-        if (hitId !== hoveredIdRef.current) {
-          setHoveredId(hitId);
-        }
+        if (hitId !== hoveredIdRef.current) setHoveredId(hitId);
         renderer.domElement.style.cursor = hitId ? 'pointer' : interactiveRef.current ? 'grab' : 'default';
       }
     };
@@ -521,16 +726,23 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         renderer.domElement.releasePointerCapture(e.pointerId);
       } catch {}
 
-      if (isMovingAr) {
-        isMovingAr = false;
-        return;
-      }
-
       if (isDragging) {
         isDragging = false;
         if (dragDistance < 7) {
           velX = 0;
           velY = 0;
+          // In WebXR before first placement, tapping anywhere places board onto desk reticle!
+          if (renderer.xr.isPresenting && !worldAnchorStateRef.current.hasAnchor && xrLatestHitPoseRef.current) {
+            const anchor = worldAnchorStateRef.current;
+            anchor.hasAnchor = true;
+            anchor.manualMode = true;
+            anchor.targetPos.copy(xrLatestHitPoseRef.current.pos);
+            anchor.targetQuat.copy(xrLatestHitPoseRef.current.quat);
+            sceneObjectsRef.current?.worldAnchorGroup.position.copy(anchor.targetPos);
+            sceneObjectsRef.current?.worldAnchorGroup.quaternion.copy(anchor.targetQuat);
+            setArStatus('webxr-anchored');
+            return;
+          }
           if (!interactiveRef.current) {
             showLockedFeedback();
             return;
@@ -567,7 +779,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     renderer.domElement.addEventListener('contextmenu', onContextMenu);
 
     const resizeObserver = new ResizeObserver(() => {
-      if (!container) return;
+      if (!container || renderer.xr.isPresenting) return;
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       camera.aspect = w / h;
@@ -577,13 +789,13 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     });
     resizeObserver.observe(container);
 
-    let rafId = 0;
     let prevMs = performance.now();
     const tempVec = new THREE.Vector3();
     const zeroVec = new THREE.Vector3(0, 0, 0);
+    const identityQuat = new THREE.Quaternion();
 
-    const animate = (nowMs: number) => {
-      rafId = requestAnimationFrame(animate);
+    // Use renderer.setAnimationLoop so both regular rendering AND WebXR frames run seamlessly!
+    renderer.setAnimationLoop((nowMs, frame?: XRFrame) => {
       const dt = Math.min(0.05, Math.max(0.001, (nowMs - prevMs) / 1000));
       prevMs = nowMs;
       const timeSec = nowMs * 0.001;
@@ -603,7 +815,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         obj.currentBoardId = state.boardId;
       }
 
-      // Apply external state updates (Teacher sync, view presets, reset button) when not actively dragging/coasting
+      // Logical Teacher / Exploration rotation & zoom state
       const hasExternalUpdate = state.updatedAt !== lastPropUpdatedAt;
       if (hasExternalUpdate) {
         lastPropUpdatedAt = state.updatedAt;
@@ -617,7 +829,6 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         }
       }
 
-      // Guided mode always smoothly follows authoritative Teacher state
       if (!interactiveRef.current) {
         targetRot.x = state.rotation.x;
         targetRot.y = state.rotation.y;
@@ -626,7 +837,6 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         velX = 0;
         velY = 0;
       } else if (!isDragging && (Math.abs(velX) > 0.0002 || Math.abs(velY) > 0.0002)) {
-        // Apply silky inertial glide on release
         const frameScale = dt * 60;
         targetRot.y += velY * frameScale;
         targetRot.x = Math.max(-Math.PI, Math.min(Math.PI, targetRot.x + velX * frameScale));
@@ -645,39 +855,117 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         }
       }
 
-      // Frame-rate-independent exponential smoothing
       const rotAlpha = isDragging ? 1 - Math.exp(-38 * dt) : 1 - Math.exp(-15 * dt);
       visualRot.x += (targetRot.x - visualRot.x) * rotAlpha;
       visualRot.y += (targetRot.y - visualRot.y) * rotAlpha;
       visualRot.z += (targetRot.z - visualRot.z) * rotAlpha;
       visualZoom += (targetZoom - visualZoom) * (1 - Math.exp(-16 * dt));
 
-      obj.boardPivot.rotation.set(visualRot.x, visualRot.y, visualRot.z, 'YXZ');
-      obj.boardPivot.scale.setScalar(visualZoom);
-
-      // Toggle studio grid visibility
       const isAr = viewerModeRef.current === 'ar';
+      const isXr = renderer.xr.isPresenting;
       obj.studioGrid.visible = !isAr;
 
-      if (isAr) {
-        const arAlpha = 1 - Math.exp(-12 * dt);
-        const l = localArRef.current;
-        const t = targetArRef.current;
-        l.x += (t.x - l.x) * arAlpha;
-        l.y += (t.y - l.y) * arAlpha;
-        l.z += (t.z - l.z) * arAlpha;
-        l.roll += (t.roll - l.roll) * arAlpha;
-        l.tiltX += (t.tiltX - l.tiltX) * arAlpha;
-        l.tiltY += (t.tiltY - l.tiltY) * arAlpha;
-        l.scaleMult += (t.scaleMult - l.scaleMult) * arAlpha;
+      if (isXr && frame && xrRefSpaceRef.current) {
+        // --- WEBXR WORLD-TRACKED AR MODE ---
+        // 1. Check WebXR tracked-images if supported
+        const xrExtra = frame as XRFrameWithExtras;
+        if (xrExtra.getImageTrackingResults) {
+          const results = xrExtra.getImageTrackingResults();
+          for (const res of results) {
+            const pose = frame.getPose(res.imageSpace, xrRefSpaceRef.current);
+            if (pose && res.trackingState === 'tracked') {
+              const p = pose.transform.position;
+              const q = pose.transform.orientation;
+              worldAnchorStateRef.current.hasAnchor = true;
+              worldAnchorStateRef.current.targetPos.set(p.x, p.y, p.z);
+              worldAnchorStateRef.current.targetQuat.set(q.x, q.y, q.z, q.w);
+              setArStatus('webxr-anchored');
+            }
+          }
+        }
 
-        obj.arAnchorGroup.position.set(l.x, l.y, l.z);
-        obj.arAnchorGroup.rotation.set(l.tiltX, l.tiltY, l.roll);
-        obj.arAnchorGroup.scale.setScalar(l.scaleMult);
+        // 2. Check WebXR hit-test reticle on physical desk surfaces
+        if (xrHitTestSourceRef.current) {
+          const hits = frame.getHitTestResults(xrHitTestSourceRef.current);
+          if (hits.length > 0) {
+            const hitPose = hits[0].getPose(xrRefSpaceRef.current);
+            if (hitPose) {
+              const p = hitPose.transform.position;
+              const q = hitPose.transform.orientation;
+              xrLatestHitPoseRef.current = {
+                pos: new THREE.Vector3(p.x, p.y, p.z),
+                quat: new THREE.Quaternion(q.x, q.y, q.z, q.w),
+              };
+              obj.reticleMesh.visible = !worldAnchorStateRef.current.hasAnchor;
+              obj.reticleMesh.position.set(p.x, p.y, p.z);
+              obj.reticleMesh.quaternion.set(q.x, q.y, q.z, q.w);
+            }
+          } else {
+            obj.reticleMesh.visible = false;
+          }
+        } else {
+          obj.reticleMesh.visible = false;
+        }
+
+        // Show board once anchored in WebXR world space
+        obj.worldAnchorGroup.visible = worldAnchorStateRef.current.hasAnchor;
+        if (worldAnchorStateRef.current.hasAnchor) {
+          obj.worldAnchorGroup.position.lerp(worldAnchorStateRef.current.targetPos, 0.25);
+          obj.worldAnchorGroup.quaternion.slerp(worldAnchorStateRef.current.targetQuat, 0.25);
+          obj.worldAnchorGroup.scale.setScalar(AR_WEBXR_BOARD_SCALE);
+        }
+
+        // Rest board flat on the physical desk/card in default view, while preserving teacher/student offsets!
+        obj.boardPivot.rotation.set(
+          visualRot.x - DEFAULT_VIEW_ROTATIONS.perspective.x,
+          visualRot.y - DEFAULT_VIEW_ROTATIONS.perspective.y,
+          visualRot.z,
+          'YXZ',
+        );
+        obj.boardPivot.scale.setScalar(visualZoom);
+      } else if (isAr) {
+        // --- NON-WEBXR CAMERA + HOMOGRAPHY + IMU WORLD AR MODE ---
+        obj.reticleMesh.visible = false;
+
+        // Drive Three.js camera rotation from Device IMU Gyroscope so camera turns in world space!
+        if (imuActiveRef.current) {
+          camera.position.set(0, 0, 0);
+          camera.quaternion.slerp(imuQuatRef.current, 1 - Math.exp(-18 * dt));
+        } else {
+          camera.position.set(0, 0, 0);
+          camera.quaternion.identity();
+        }
+
+        const anchor = worldAnchorStateRef.current;
+        obj.worldAnchorGroup.visible = anchor.hasAnchor;
+        if (anchor.hasAnchor) {
+          const arAlpha = 1 - Math.exp(-14 * dt);
+          obj.worldAnchorGroup.position.lerp(anchor.targetPos, arAlpha);
+          obj.worldAnchorGroup.quaternion.slerp(anchor.targetQuat, arAlpha);
+          obj.worldAnchorGroup.scale.setScalar(0.85);
+        }
+
+        // Relative to card/desk plane (+Y up): flat at default perspective, rotatable via Teacher/Explore!
+        obj.boardPivot.rotation.set(
+          visualRot.x - DEFAULT_VIEW_ROTATIONS.perspective.x,
+          visualRot.y - DEFAULT_VIEW_ROTATIONS.perspective.y,
+          visualRot.z,
+          'YXZ',
+        );
+        obj.boardPivot.scale.setScalar(visualZoom);
       } else {
-        obj.arAnchorGroup.position.lerp(zeroVec, 1 - Math.exp(-14 * dt));
-        obj.arAnchorGroup.rotation.set(0, 0, 0);
-        obj.arAnchorGroup.scale.setScalar(1);
+        // --- DIGITAL 3D STUDIO VIEWER MODE ---
+        obj.reticleMesh.visible = false;
+        obj.worldAnchorGroup.visible = true;
+        camera.position.set(0, 0, container.clientWidth < 520 ? 13.0 : container.clientWidth < 768 ? 11.6 : 10.5);
+        camera.quaternion.copy(identityQuat);
+
+        obj.worldAnchorGroup.position.lerp(zeroVec, 1 - Math.exp(-14 * dt));
+        obj.worldAnchorGroup.quaternion.slerp(identityQuat, 1 - Math.exp(-14 * dt));
+        obj.worldAnchorGroup.scale.setScalar(1);
+
+        obj.boardPivot.rotation.set(visualRot.x, visualRot.y, visualRot.z, 'YXZ');
+        obj.boardPivot.scale.setScalar(visualZoom);
       }
 
       if (obj.built) {
@@ -691,26 +979,28 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
         updateBoardAnimation(obj.built, state.activeAnimation, timeSec);
       }
 
-      // Selection ring + zero-re-render DOM floating label placement
+      // Selection ring + 3D-projected floating label
       const spec = HARDWARE_BOARDS[state.boardId];
       const activeComp = state.selectedComponentId
         ? spec.components.find((c) => c.id === state.selectedComponentId)
         : null;
+      const activeCam = getActiveCamera();
 
-      if (activeComp) {
+      if (activeComp && obj.worldAnchorGroup.visible) {
         obj.selectionRing.visible = true;
         obj.selectionRing.position.set(
           activeComp.anchor[0],
           activeComp.anchor[1] + 0.08,
           activeComp.anchor[2],
         );
-        obj.selectionRing.lookAt(camera.position);
+        activeCam.getWorldPosition(tempVec);
+        obj.selectionRing.lookAt(tempVec);
         obj.selectionRing.scale.setScalar(0.85 + 0.15 * Math.sin(timeSec * 5));
 
         if (floatingLabelRef.current) {
           tempVec.set(activeComp.anchor[0], activeComp.anchor[1] + 0.2, activeComp.anchor[2]);
           obj.boardPivot.localToWorld(tempVec);
-          tempVec.project(camera);
+          tempVec.project(activeCam);
 
           const cw = container.clientWidth;
           const ch = container.clientHeight;
@@ -733,12 +1023,10 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       }
 
       renderer.render(scene, camera);
-    };
-
-    rafId = requestAnimationFrame(animate);
+    });
 
     return () => {
-      cancelAnimationFrame(rafId);
+      renderer.setAnimationLoop(null);
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -749,12 +1037,80 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
       sceneObjectsRef.current?.built?.dispose();
       ringGeo.dispose();
       ringMat.dispose();
+      reticleGeo.dispose();
+      reticleMat.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
     };
   }, []);
+
+  const handleToggleArMode = async () => {
+    await requestImuPermissionIfNeeded();
+    if (webXrSupported && !webXrActive) {
+      await startWebXrAr();
+    } else {
+      onViewerModeChange('ar');
+    }
+  };
+
+  const handlePlaceInWorld = () => {
+    const obj = sceneObjectsRef.current;
+    const anchor = worldAnchorStateRef.current;
+    if (!obj) return;
+
+    if (webXrActive) {
+      if (xrLatestHitPoseRef.current) {
+        anchor.hasAnchor = true;
+        anchor.manualMode = true;
+        anchor.targetPos.copy(xrLatestHitPoseRef.current.pos);
+        anchor.targetQuat.copy(xrLatestHitPoseRef.current.quat);
+        obj.worldAnchorGroup.position.copy(anchor.targetPos);
+        obj.worldAnchorGroup.quaternion.copy(anchor.targetQuat);
+        setArStatus('webxr-anchored');
+        return;
+      }
+      // Fallback in WebXR if hit-test surface hasn't locked yet: place 0.55m ahead in world space
+      const xrCam = obj.renderer.xr.getCamera();
+      const forward = new THREE.Vector3(0, 0, -0.55).applyQuaternion(xrCam.quaternion);
+      const camPos = new THREE.Vector3().setFromMatrixPosition(xrCam.matrixWorld);
+      const worldPos = camPos.add(forward);
+      worldPos.y -= 0.15;
+      anchor.hasAnchor = true;
+      anchor.manualMode = true;
+      anchor.targetPos.copy(worldPos);
+      anchor.targetQuat.identity(); // Flat relative to floor (+Y up)
+      obj.worldAnchorGroup.position.copy(worldPos);
+      obj.worldAnchorGroup.quaternion.identity();
+      setArStatus('webxr-anchored');
+      return;
+    }
+
+    // Non-WebXR Camera + IMU fallback: instantiate fixed in world space 8.5 units ahead of current view, flat on horizontal desk plane!
+    obj.camera.updateMatrixWorld();
+    const forward = new THREE.Vector3(0, 0, -8.5).applyQuaternion(obj.camera.quaternion);
+    const camPos = obj.camera.position.clone();
+    const worldPos = camPos.add(forward);
+    // Extract horizontal yaw so board rests flat and upright in world space
+    const eulerYaw = new THREE.Euler().setFromQuaternion(obj.camera.quaternion, 'YXZ');
+    const flatWorldQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, eulerYaw.y, 0, 'YXZ'));
+
+    anchor.hasAnchor = true;
+    anchor.manualMode = true;
+    anchor.targetPos.copy(worldPos);
+    anchor.targetQuat.copy(flatWorldQuat);
+    obj.worldAnchorGroup.position.copy(worldPos);
+    obj.worldAnchorGroup.quaternion.copy(flatWorldQuat);
+    setArStatus('world-held');
+    setCardDetectCorners(undefined);
+  };
+
+  const handleRescanCard = () => {
+    worldAnchorStateRef.current.manualMode = false;
+    worldAnchorStateRef.current.hasAnchor = false;
+    setArStatus(webXrActive ? 'webxr-ready' : 'scanning');
+  };
 
   const applyViewPreset = (preset: ViewPreset) => {
     if (!interactive) return;
@@ -770,289 +1126,332 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
     onDemoStateChange({ zoom: next });
   };
 
-  const handlePlaceInView = () => {
-    setArManualLock(true);
-    targetArRef.current = {
-      x: 0,
-      y: -0.15,
-      z: 0,
-      roll: 0,
-      tiltX: 0,
-      tiltY: 0,
-      scaleMult: 0.78,
-    };
-    setArStatus('manual-placed');
-    setCardDetectCorners(undefined);
-  };
-
-  const handleRescanCard = () => {
-    setArManualLock(false);
-    setArStatus('scanning');
-  };
-
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-2xl border border-slate-800/80 bg-[#050912]">
-      {viewerMode === '3d' && (
-        <div
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(circle at 50% 42%, rgba(14, 165, 233, 0.14) 0%, rgba(15, 23, 42, 0.45) 48%, rgba(5, 9, 18, 0.96) 100%)',
-          }}
-        />
-      )}
+    <div ref={rootOverlayRef} className="flex h-full w-full flex-col gap-1.5">
+      {/* ISSUE 1 FIX: External Collapsible AR Bar OUTSIDE the Camera Viewport (Zero Overlap!) */}
+      {viewerMode === 'ar' && (
+        <div className="shrink-0 rounded-xl border border-slate-800 bg-slate-900/95 px-3 py-1.5 text-xs backdrop-blur-md">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0 flex items-center gap-2">
+              {arStatus === 'requesting' && (
+                <>
+                  <Video className="h-3.5 w-3.5 shrink-0 text-amber-300 animate-pulse" />
+                  <span className="truncate text-amber-200">Requesting AR camera...</span>
+                </>
+              )}
+              {(arStatus === 'scanning' || arStatus === 'webxr-ready') && (
+                <>
+                  <ScanLine className="h-3.5 w-3.5 shrink-0 text-cyan-300 animate-pulse" />
+                  <span className="truncate text-cyan-200">
+                    {webXrActive
+                      ? 'World AR active — point at desk or Tracking Card & tap Place'
+                      : 'Point camera at Tracking Card on desk (or tap Place)'}
+                  </span>
+                </>
+              )}
+              {(arStatus === 'card-locked' || arStatus === 'webxr-anchored') && (
+                <>
+                  <Crosshair className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <span className="truncate font-medium text-emerald-300">
+                    {webXrActive
+                      ? 'Anchored in World Space — walk around board freely'
+                      : 'Tracking Card Locked (6-DoF World Anchor)'}
+                  </span>
+                </>
+              )}
+              {arStatus === 'world-held' && (
+                <>
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span className="truncate text-amber-200">
+                    Target out of view — holding world anchor{imuActive ? ' (IMU active)' : ''}
+                  </span>
+                </>
+              )}
+              {arStatus === 'error' && (
+                <>
+                  <CameraOff className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                  <span className="truncate text-rose-200">{arErrorMessage}</span>
+                </>
+              )}
+            </div>
 
-      <video
-        ref={videoRef}
-        playsInline
-        muted
-        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
-          viewerMode === 'ar' && arStatus !== 'error' ? 'opacity-100' : 'pointer-events-none opacity-0'
-        }`}
-      />
-
-      {viewerMode === 'ar' && cardDetectCorners && cardDetectCorners.length === 4 && (
-        <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none">
-          <polygon
-            points={cardDetectCorners.map((c) => `${c.x * 100},${c.y * 100}`).join(' ')}
-            fill="rgba(34, 211, 238, 0.12)"
-            stroke="#22d3ee"
-            strokeWidth="0.45"
-          />
-        </svg>
-      )}
-
-      <div ref={containerRef} className="relative z-10 h-full w-full touch-none select-none" />
-
-      {/* Responsive Top Overlay Row (Never collides on mobile!) */}
-      <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-20 flex flex-wrap items-center justify-between gap-2 sm:inset-x-3 sm:top-3">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
-          <div className="flex items-center rounded-xl border border-slate-700/80 bg-slate-900/85 p-0.5 sm:p-1 backdrop-blur-md shadow-lg">
             <button
               type="button"
-              onClick={() => onViewerModeChange('3d')}
-              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-semibold transition ${
-                viewerMode === '3d'
-                  ? 'bg-cyan-500 text-slate-950 shadow-sm'
-                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-              }`}
+              onClick={() => setArBarMinimized((v) => !v)}
+              title={arBarMinimized ? 'Expand AR controls' : 'Minimize AR controls'}
+              className="flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700 hover:text-white"
             >
-              <Layers className="h-3.5 w-3.5" />
-              3D
-            </button>
-            <button
-              type="button"
-              onClick={() => onViewerModeChange('ar')}
-              className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-semibold transition ${
-                viewerMode === 'ar'
-                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                  : 'text-slate-300 hover:bg-slate-800 hover:text-white'
-              }`}
-            >
-              <Camera className="h-3.5 w-3.5" />
-              AR
+              {arBarMinimized ? (
+                <>
+                  <span>Controls</span>
+                  <ChevronDown className="h-3.5 w-3.5" />
+                </>
+              ) : (
+                <>
+                  <span>Hide</span>
+                  <ChevronUp className="h-3.5 w-3.5" />
+                </>
+              )}
             </button>
           </div>
 
-          {isGuidedLocked ? (
-            <div className="flex items-center gap-1 rounded-xl border border-cyan-500/40 bg-cyan-950/75 px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-medium text-cyan-200 backdrop-blur-md">
-              <Lock className="h-3 w-3 text-cyan-400" />
-              <span className="hidden sm:inline">Following Teacher (Read-only)</span>
-              <span className="sm:hidden">Synced</span>
-            </div>
-          ) : (
-            <div className="hidden sm:flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md">
-              <Hand className="h-3.5 w-3.5 text-amber-400" />
-              Interactive Controls Active
-            </div>
-          )}
-        </div>
-
-        {/* View Presets */}
-        <div className="pointer-events-auto flex items-center gap-1">
-          {(['perspective', 'front', 'rear', 'top'] as ViewPreset[]).map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              disabled={!interactive}
-              onClick={() => applyViewPreset(preset)}
-              className={`rounded-lg border px-2 py-1 text-[11px] sm:px-2.5 sm:py-1.5 sm:text-xs font-medium capitalize transition backdrop-blur-md ${
-                demoState.viewPreset === preset
-                  ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
-                  : 'border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-slate-600 hover:text-white'
-              } ${!interactive ? 'cursor-not-allowed opacity-50' : ''}`}
-            >
-              {preset === 'perspective' ? '3D' : preset}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* AR Mode Status & Local Placement Controls */}
-      {viewerMode === 'ar' && (
-        <div className="pointer-events-auto absolute left-2.5 right-2.5 top-14 z-20 sm:left-3 sm:right-auto sm:max-w-md flex flex-col gap-2">
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-950/85 px-3 py-2 text-xs backdrop-blur-md">
-            {arStatus === 'requesting' && (
-              <span className="flex items-center gap-2 text-amber-300">
-                <Video className="h-3.5 w-3.5 animate-pulse" />
-                Requesting camera permission...
-              </span>
-            )}
-            {arStatus === 'scanning' && (
-              <span className="flex items-center gap-2 text-cyan-300">
-                <ScanLine className="h-3.5 w-3.5 animate-pulse" />
-                Point at Tracking Card or tap Place in View
-              </span>
-            )}
-            {arStatus === 'card-locked' && (
-              <span className="flex items-center gap-2 text-emerald-300 font-medium">
-                <Crosshair className="h-3.5 w-3.5" />
-                Tracking Card Locked — AR Anchored
-              </span>
-            )}
-            {arStatus === 'manual-placed' && (
-              <span className="flex items-center gap-2 text-sky-300">
-                <Move className="h-3.5 w-3.5" />
-                Placed locally (2-finger or Shift+Drag moves)
-              </span>
-            )}
-            {arStatus === 'error' && (
-              <div className="flex flex-col gap-2 text-rose-300">
-                <div className="flex items-center gap-2 font-medium">
-                  <CameraOff className="h-4 w-4 shrink-0" />
-                  <span>{arErrorMessage}</span>
-                </div>
+          {!arBarMinimized && arStatus !== 'requesting' && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-slate-800 pt-1.5">
+              {arStatus === 'error' ? (
                 <button
                   type="button"
                   onClick={() => onViewerModeChange('3d')}
-                  className="w-fit rounded-lg bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400"
+                  className="rounded-lg bg-cyan-500 px-3 py-1 text-[11px] font-semibold text-slate-950 hover:bg-cyan-400"
                 >
-                  Switch to 3D Viewer Mode
+                  Switch to 3D Viewer
                 </button>
-              </div>
-            )}
-
-            {arStatus !== 'error' && arStatus !== 'requesting' && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                <button
-                  type="button"
-                  onClick={handlePlaceInView}
-                  className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25"
-                >
-                  Place in View
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRescanCard}
-                  className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25"
-                >
-                  Re-scan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowCardModal(true)}
-                  className="flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800/80 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
-                >
-                  <QrCode className="h-3 w-3" />
-                  Card
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Floating 3D-Projected Label (Positioned directly via ref for 60fps zero-stutter performance) */}
-      <div
-        ref={floatingLabelRef}
-        className="pointer-events-none absolute left-0 top-0 z-20 pb-3 transition-opacity duration-150"
-        style={{ opacity: 0 }}
-      >
-        {selectedSpec && (
-          <div className="flex items-center gap-2 rounded-xl border border-cyan-400/70 bg-slate-950/90 px-2.5 py-1.5 shadow-[0_0_24px_rgba(34,211,238,0.35)] backdrop-blur-md">
-            <span className="h-2.5 w-2.5 rounded-full bg-cyan-400 animate-pulse" />
-            <div>
-              <div className="text-xs font-bold text-white leading-tight">{selectedSpec.shortLabel}</div>
-              <div className="text-[10px] text-cyan-300 leading-tight max-w-[180px] truncate">
-                {selectedSpec.primaryFunction}
-              </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={handlePlaceInWorld}
+                    className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25"
+                  >
+                    {webXrActive ? 'Place on Desk' : 'Place in World'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRescanCard}
+                    className="rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25"
+                  >
+                    Re-scan Card
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowCardModal(true)}
+                    className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    <QrCode className="h-3 w-3" />
+                    Tracking Card
+                  </button>
+                  {webXrSupported && !webXrActive && (
+                    <button
+                      type="button"
+                      onClick={startWebXrAr}
+                      className="rounded-lg bg-emerald-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-emerald-400"
+                    >
+                      Start World AR (WebXR)
+                    </button>
+                  )}
+                  {webXrActive && (
+                    <button
+                      type="button"
+                      onClick={stopWebXrAr}
+                      className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-medium text-rose-200"
+                    >
+                      Exit WebXR
+                    </button>
+                  )}
+                </>
+              )}
             </div>
-          </div>
-        )}
-      </div>
-
-      {/* Hover Tooltip */}
-      {hoveredSpec && hoveredSpec.id !== demoState.selectedComponentId && (
-        <div className="pointer-events-none absolute bottom-16 left-1/2 z-20 hidden sm:block -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-1 text-xs text-slate-200 backdrop-blur-md">
-          <span className="font-semibold text-cyan-300">{hoveredSpec.shortLabel}</span>
-          <span className="mx-1.5 text-slate-500">•</span>
-          <span>{hoveredSpec.name}</span>
-        </div>
-      )}
-
-      {/* Guided Mode Lock Toast */}
-      {lockedNotice && isGuidedLocked && (
-        <div className="pointer-events-auto absolute left-1/2 top-14 z-30 flex w-[92%] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-slate-950/95 px-3.5 py-2 text-xs text-amber-200 shadow-2xl backdrop-blur-md">
-          <div className="flex items-center gap-2">
-            <Lock className="h-4 w-4 text-amber-400 shrink-0" />
-            <span>Guided Mode follows the teacher.</span>
-          </div>
-          {onSwitchToExplore && (
-            <button
-              type="button"
-              onClick={onSwitchToExplore}
-              className="shrink-0 rounded-lg bg-amber-500 px-2.5 py-1 font-semibold text-slate-950 hover:bg-amber-400"
-            >
-              Explore
-            </button>
           )}
         </div>
       )}
 
-      {/* Bottom Controls Bar */}
-      <div className="pointer-events-auto absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center justify-between gap-2 sm:bottom-3 sm:left-3 sm:right-3">
-        <div className="hidden sm:flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-[11px] text-slate-400 backdrop-blur-md">
-          <Eye className="h-3.5 w-3.5 text-cyan-400" />
-          <span>
-            {interactive
-              ? 'Drag to rotate • Scroll/pinch to zoom • Tap any pin or IC'
-              : 'Synced live to Teacher demonstration'}
-          </span>
+      {/* Main 3D / Camera Viewport Container */}
+      <div className="relative min-h-0 flex-1 overflow-hidden rounded-2xl border border-slate-800/80 bg-[#050912]">
+        {viewerMode === '3d' && (
+          <div
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 42%, rgba(14, 165, 233, 0.14) 0%, rgba(15, 23, 42, 0.45) 48%, rgba(5, 9, 18, 0.96) 100%)',
+            }}
+          />
+        )}
+
+        <video
+          ref={videoRef}
+          playsInline
+          muted
+          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+            viewerMode === 'ar' && !webXrActive && arStatus !== 'error'
+              ? 'opacity-100'
+              : 'pointer-events-none opacity-0'
+          }`}
+        />
+
+        {viewerMode === 'ar' && !webXrActive && cardDetectCorners && cardDetectCorners.length === 4 && (
+          <svg
+            className="pointer-events-none absolute inset-0 h-full w-full"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+          >
+            <polygon
+              points={cardDetectCorners.map((c) => `${c.x * 100},${c.y * 100}`).join(' ')}
+              fill="rgba(34, 211, 238, 0.12)"
+              stroke="#22d3ee"
+              strokeWidth="0.45"
+            />
+          </svg>
+        )}
+
+        <div ref={containerRef} className="relative z-10 h-full w-full touch-none select-none" />
+
+        {/* Clean Top Overlay Row */}
+        <div className="pointer-events-none absolute inset-x-2.5 top-2.5 z-20 flex flex-wrap items-center justify-between gap-2 sm:inset-x-3 sm:top-3">
+          <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center rounded-xl border border-slate-700/80 bg-slate-900/85 p-0.5 sm:p-1 backdrop-blur-md shadow-lg">
+              <button
+                type="button"
+                onClick={() => {
+                  stopWebXrAr();
+                  onViewerModeChange('3d');
+                }}
+                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-semibold transition ${
+                  viewerMode === '3d'
+                    ? 'bg-cyan-500 text-slate-950 shadow-sm'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                3D
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleArMode}
+                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-semibold transition ${
+                  viewerMode === 'ar'
+                    ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <Camera className="h-3.5 w-3.5" />
+                AR
+              </button>
+            </div>
+
+            {isGuidedLocked ? (
+              <div className="flex items-center gap-1 rounded-xl border border-cyan-500/40 bg-cyan-950/75 px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-medium text-cyan-200 backdrop-blur-md">
+                <Lock className="h-3 w-3 text-cyan-400" />
+                <span className="hidden sm:inline">Following Teacher (Read-only)</span>
+                <span className="sm:hidden">Synced</span>
+              </div>
+            ) : (
+              <div className="hidden sm:flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-900/80 px-3 py-1.5 text-xs font-medium text-slate-200 backdrop-blur-md">
+                <Hand className="h-3.5 w-3.5 text-amber-400" />
+                Interactive Controls Active
+              </div>
+            )}
+          </div>
+
+          <div className="pointer-events-auto flex items-center gap-1">
+            {(['perspective', 'front', 'rear', 'top'] as ViewPreset[]).map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                disabled={!interactive}
+                onClick={() => applyViewPreset(preset)}
+                className={`rounded-lg border px-2 py-1 text-[11px] sm:px-2.5 sm:py-1.5 sm:text-xs font-medium capitalize transition backdrop-blur-md ${
+                  demoState.viewPreset === preset
+                    ? 'border-cyan-400/70 bg-cyan-500/20 text-cyan-200'
+                    : 'border-slate-700/80 bg-slate-900/80 text-slate-300 hover:border-slate-600 hover:text-white'
+                } ${!interactive ? 'cursor-not-allowed opacity-50' : ''}`}
+              >
+                {preset === 'perspective' ? '3D' : preset}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="ml-auto flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-950/85 p-1 backdrop-blur-md">
-          <button
-            type="button"
-            disabled={!interactive}
-            onClick={() => adjustZoom(-0.18)}
-            title="Zoom Out"
-            className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"
-          >
-            <ZoomOut className="h-4 w-4" />
-          </button>
-          <span className="min-w-[40px] text-center font-mono text-xs text-slate-300">
-            {Math.round(demoState.zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            disabled={!interactive}
-            onClick={() => adjustZoom(0.18)}
-            title="Zoom In"
-            className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"
-          >
-            <ZoomIn className="h-4 w-4" />
-          </button>
-          <div className="mx-0.5 h-4 w-px bg-slate-700" />
-          <button
-            type="button"
-            disabled={!interactive}
-            onClick={onResetView}
-            title="Reset Model View"
-            className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden xs:inline sm:inline">Reset</span>
-          </button>
+        {/* Floating 3D-Projected Label */}
+        <div
+          ref={floatingLabelRef}
+          className="pointer-events-none absolute left-0 top-0 z-20 pb-3 transition-opacity duration-150"
+          style={{ opacity: 0 }}
+        >
+          {selectedSpec && (
+            <div className="flex items-center gap-2 rounded-xl border border-cyan-400/70 bg-slate-950/90 px-2.5 py-1.5 shadow-[0_0_24px_rgba(34,211,238,0.35)] backdrop-blur-md">
+              <span className="h-2.5 w-2.5 rounded-full bg-cyan-400 animate-pulse" />
+              <div>
+                <div className="text-xs font-bold text-white leading-tight">{selectedSpec.shortLabel}</div>
+                <div className="text-[10px] text-cyan-300 leading-tight max-w-[180px] truncate">
+                  {selectedSpec.primaryFunction}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Hover Tooltip */}
+        {hoveredSpec && hoveredSpec.id !== demoState.selectedComponentId && (
+          <div className="pointer-events-none absolute bottom-16 left-1/2 z-20 hidden sm:block -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-950/90 px-3 py-1 text-xs text-slate-200 backdrop-blur-md">
+            <span className="font-semibold text-cyan-300">{hoveredSpec.shortLabel}</span>
+            <span className="mx-1.5 text-slate-500">•</span>
+            <span>{hoveredSpec.name}</span>
+          </div>
+        )}
+
+        {/* Guided Mode Lock Toast */}
+        {lockedNotice && isGuidedLocked && (
+          <div className="pointer-events-auto absolute left-1/2 top-14 z-30 flex w-[92%] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-xl border border-amber-500/50 bg-slate-950/95 px-3.5 py-2 text-xs text-amber-200 shadow-2xl backdrop-blur-md">
+            <div className="flex items-center gap-2">
+              <Lock className="h-4 w-4 text-amber-400 shrink-0" />
+              <span>Guided Mode follows the teacher.</span>
+            </div>
+            {onSwitchToExplore && (
+              <button
+                type="button"
+                onClick={onSwitchToExplore}
+                className="shrink-0 rounded-lg bg-amber-500 px-2.5 py-1 font-semibold text-slate-950 hover:bg-amber-400"
+              >
+                Explore
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Bottom Controls Bar */}
+        <div className="pointer-events-auto absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-wrap items-center justify-between gap-2 sm:bottom-3 sm:left-3 sm:right-3">
+          <div className="hidden sm:flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-1.5 text-[11px] text-slate-400 backdrop-blur-md">
+            <Eye className="h-3.5 w-3.5 text-cyan-400" />
+            <span>
+              {interactive
+                ? 'Drag to rotate • Scroll/pinch to zoom • Tap any pin or IC'
+                : 'Synced live to Teacher demonstration'}
+            </span>
+          </div>
+
+          <div className="ml-auto flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-950/85 p-1 backdrop-blur-md">
+            <button
+              type="button"
+              disabled={!interactive}
+              onClick={() => adjustZoom(-0.18)}
+              title="Zoom Out"
+              className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"
+            >
+              <ZoomOut className="h-4 w-4" />
+            </button>
+            <span className="min-w-[40px] text-center font-mono text-xs text-slate-300">
+              {Math.round(demoState.zoom * 100)}%
+            </span>
+            <button
+              type="button"
+              disabled={!interactive}
+              onClick={() => adjustZoom(0.18)}
+              title="Zoom In"
+              className="rounded-lg p-1.5 text-slate-300 hover:bg-slate-800 hover:text-white disabled:opacity-40"
+            >
+              <ZoomIn className="h-4 w-4" />
+            </button>
+            <div className="mx-0.5 h-4 w-px bg-slate-700" />
+            <button
+              type="button"
+              disabled={!interactive}
+              onClick={onResetView}
+              title="Reset Model View"
+              className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1074,7 +1473,7 @@ export const HardwareViewport: React.FC<HardwareViewportProps> = ({
               </button>
             </div>
             <p className="mb-3 text-xs text-slate-300">
-              Show this card on another phone/screen or print it out. Point your camera at the card to anchor the 3D IoT board in your own physical space.
+              Place this card flat on your desk (printed or on another screen). Scan it to anchor the 3D board in physical world space, then move your phone around to inspect every angle.
             </p>
             {cardDataUrl && (
               <div className="overflow-hidden rounded-xl border border-slate-700 bg-white p-2">
